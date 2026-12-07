@@ -8,3 +8,5 @@ dist-cli/
 fixtures/cases.json
 dist-server/
 web/dist/
+*.pem
+

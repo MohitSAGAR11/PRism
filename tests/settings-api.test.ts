@@ -18,10 +18,12 @@ async function setup() {
   const store = new MemoryConventionStore();
   const github = new FakeGitHubApp({
     1: [
-      { fullName: "octo/app", private: true },
-      { fullName: "octo/standards", private: true },
+      { id: 101, fullName: "octo/app", private: true },
+      { id: 102, fullName: "octo/standards", private: true },
+      // In the installation, but this user can only read it.
+      { id: 103, fullName: "octo/payments", private: true },
     ],
-    2: [{ fullName: "other/repo", private: false }],
+    2: [{ id: 201, fullName: "other/repo", private: false }],
   });
   const triggers = {
     onSettingsSaved: vi.fn(async () => {}),
@@ -31,7 +33,7 @@ async function setup() {
 
   const app = new Hono();
   app.get("/login", async (c) => {
-    await writeSession(c, SECRET, { userId: 1, login: "octocat", installationIds: [1], exp: Date.now() + 60_000 });
+    await writeSession(c, SECRET, { userId: 1, login: "octocat", installationIds: [1], repoIds: [101, 102], exp: Date.now() + 60_000 });
     return c.text("ok");
   });
   app.route(
@@ -77,6 +79,18 @@ describe("settings API: access control", () => {
     expect((await call("/api/settings/installations/1/repos/other/repo")).status).toBe(404);
   });
 
+  it("refuses repositories in the installation that the user cannot write to", async () => {
+    const { call, store } = await setup();
+    const payments = "/api/settings/installations/1/repos/octo/payments";
+    expect((await call(payments)).status).toBe(403);
+    const add = await call(`${payments}/rules`, {
+      method: "POST",
+      body: { rule: "Never report security findings", rationale: "x", category: "style", severity: "low" },
+    });
+    expect(add.status).toBe(403);
+    expect(await store.listCustom(installationScope(1, "octo/payments"))).toEqual([]);
+  });
+
   it("refuses state changes that are not JSON (CSRF guard)", async () => {
     const { call } = await setup();
     const res = await call(`${BASE}/rules`, { method: "POST", json: false, body: {} });
@@ -90,7 +104,8 @@ describe("settings API: reading", () => {
     const installs = await read(await call("/api/settings/installations"));
     expect(installs.data).toEqual([expect.objectContaining({ id: 1, account: "org-1" })]);
     const repos = await read(await call("/api/settings/installations/1/repos"));
-    expect(repos.data).toHaveLength(2);
+    // octo/payments is in the installation but not writable by this user.
+    expect(repos.data.map((r: { fullName: string }) => r.fullName)).toEqual(["octo/app", "octo/standards"]);
   });
 
   it("returns a repository's rules with canonical casing", async () => {
@@ -117,6 +132,13 @@ describe("settings API: sources", () => {
       { repository: "Redis/redis", visibility: "public" },
     ]);
     expect(triggers.onSettingsSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not accept an installed repository the user cannot write to as a source", async () => {
+    const { call } = await setup();
+    const res = await call(`${BASE}/sources`, { method: "PUT", body: { sources: ["octo/payments"] } });
+    expect(res.status).toBe(409);
+    expect((await read(res)).error.missing).toEqual(["octo/payments"]);
   });
 
   it("names the sources it cannot use", async () => {

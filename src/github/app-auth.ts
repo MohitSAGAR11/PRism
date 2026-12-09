@@ -16,6 +16,8 @@ import { createOctokit, type GitHubClient } from "./client.js";
  */
 
 export interface InstalledRepo {
+    /** GitHub's numeric repository id; stable across renames. */
+    id: number;
     /** GitHub's canonical casing, e.g. "Octo-Org/Hello-World". */
     fullName: string;
     private: boolean;
@@ -71,7 +73,7 @@ export class GitHubApp implements GitHubAppApi {
     async installationRepos(installationId: number): Promise<InstalledRepo[]> {
         const gh = await this.installationClient(installationId);
         const repos = await gh.paginate(gh.apps.listReposAccessibleToInstallation, { per_page: 100 });
-        return repos.map((r) => ({ fullName: r.full_name, private: r.private }));
+        return repos.map((r) => ({ id: r.id, fullName: r.full_name, private: r.private }));
     }
 
     /** The installation covering a repository, or null if the App is not installed there. */

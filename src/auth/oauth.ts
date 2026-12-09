@@ -10,7 +10,27 @@ import { createOctokit } from "../github/client.js";
 export interface Identity {
   userId: number;
   login: string;
+  /** Installations where the user can push to at least one repository. */
   installationIds: number[];
+  /** GitHub ids of the repositories, in those installations, the user can push to. */
+  repoIds: number[];
+}
+
+/**
+ * The session cookie must stay under the browser's 4 KB limit. A repository id
+ * costs about 12 bytes there, so this leaves ample room for the rest.
+ */
+export const MAX_SESSION_REPOS = 250;
+
+interface RepoPermissions {
+  admin?: boolean;
+  maintain?: boolean;
+  push?: boolean;
+}
+
+/** Settings change how a repository is reviewed, so they need write access. */
+export function canManage(permissions: RepoPermissions | undefined): boolean {
+  return Boolean(permissions?.admin || permissions?.maintain || permissions?.push);
 }
 
 export interface OAuthClient {
@@ -58,9 +78,27 @@ export class GitHubOAuth implements OAuthClient {
     const [{ data: user }, installations] = await Promise.all([
       gh.users.getAuthenticated(),
       // With a GitHub App user token, this lists only installations of this App
-      // that the user can access: exactly the authorization boundary needed.
+      // that the user can access at all, even read-only on one repository.
       gh.paginate(gh.apps.listInstallationsForAuthenticatedUser, { per_page: 100 }),
     ]);
-    return { userId: user.id, login: user.login, installationIds: installations.map((i) => i.id) };
+    // Access to an installation is not access to every repository in it: an
+    // org-wide installation is listed for any member who can read one repo.
+    // Record exactly which repositories this user may manage.
+    const perInstallation = await Promise.all(
+      installations.map(async (i) => {
+        const repos = await gh.paginate(gh.apps.listInstallationReposForAuthenticatedUser, {
+          installation_id: i.id,
+          per_page: 100,
+        });
+        return { id: i.id, repoIds: repos.filter((r) => canManage(r.permissions)).map((r) => r.id) };
+      }),
+    );
+    const manageable = perInstallation.filter((i) => i.repoIds.length > 0);
+    return {
+      userId: user.id,
+      login: user.login,
+      installationIds: manageable.map((i) => i.id),
+      repoIds: manageable.flatMap((i) => i.repoIds).slice(0, MAX_SESSION_REPOS),
+    };
   }
 }

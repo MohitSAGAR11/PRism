@@ -126,21 +126,33 @@ export function settingsRoutes(deps: SettingsDeps): Hono<AuthEnv> {
     return c.var.session.installationIds.includes(id) ? id : null;
   };
 
-  /** Canonical "owner/repo" if the installation covers it. */
-  const repoOf = async (c: Context<AuthEnv>, installationId: number): Promise<string | null> => {
+  /**
+   * The installation's repositories this user may manage: the ones they could
+   * push to at sign-in. Being able to see an installation is not enough, since
+   * an org-wide installation is visible to anyone who can read one of its repos.
+   */
+  const manageableRepos = async (c: Context<AuthEnv>, installationId: number): Promise<InstalledRepo[]> => {
+    const allowed = new Set(c.var.session.repoIds);
+    return (await reposOf(installationId)).filter((r) => allowed.has(r.id));
+  };
+
+  /** The installed repository named in the path, if the installation covers it. */
+  const repoOf = async (c: Context<AuthEnv>, installationId: number): Promise<InstalledRepo | null> => {
     const name = parseRepoName(`${c.req.param("owner")}/${c.req.param("repo")}`);
     if (!name) return null;
-    const match = (await reposOf(installationId)).find((r) => r.fullName.toLowerCase() === name.toLowerCase());
-    return match?.fullName ?? null;
+    return (await reposOf(installationId)).find((r) => r.fullName.toLowerCase() === name.toLowerCase()) ?? null;
   };
 
   /** Common guard for /installations/:installationId/repos/:owner/:repo/... routes. */
   const target = async (c: Context<AuthEnv>): Promise<{ installationId: number; repository: string } | Response> => {
     const installationId = installationOf(c);
     if (installationId === null) return fail(c, 403, "forbidden", "You cannot manage this installation.");
-    const repository = await repoOf(c, installationId);
-    if (!repository) return fail(c, 404, "not_found", "The App is not installed on that repository.");
-    return { installationId, repository };
+    const repo = await repoOf(c, installationId);
+    if (!repo) return fail(c, 404, "not_found", "The App is not installed on that repository.");
+    if (!c.var.session.repoIds.includes(repo.id)) {
+      return fail(c, 403, "forbidden", "You need write access to this repository to manage it.");
+    }
+    return { installationId, repository: repo.fullName };
   };
 
   // GET /installations -> the installations this user can manage, with account names.
@@ -155,7 +167,7 @@ export function settingsRoutes(deps: SettingsDeps): Hono<AuthEnv> {
   api.get("/installations/:installationId/repos", async (c) => {
     const installationId = installationOf(c);
     if (installationId === null) return fail(c, 403, "forbidden", "You cannot manage this installation.");
-    return c.json({ data: await reposOf(installationId) });
+    return c.json({ data: await manageableRepos(c, installationId) });
   });
 
   // GET .../repos/:owner/:repo -> sources, every rule (with enabled flags), learning status.
@@ -185,7 +197,12 @@ export function settingsRoutes(deps: SettingsDeps): Hono<AuthEnv> {
     const body = await parseJson(c, SourcesSchema);
     if (!body.ok) return fail(c, 400, "invalid_request", body.message);
 
-    const installed = new Map((await reposOf(t.installationId)).map((r) => [r.fullName.toLowerCase(), r.fullName]));
+    // Only repositories this user manages count as installation sources, so a
+    // private repository they cannot write to never leaks its learned rules.
+    // Anything else must qualify as a public source.
+    const installed = new Map(
+      (await manageableRepos(c, t.installationId)).map((r) => [r.fullName.toLowerCase(), r.fullName]),
+    );
     const sources: ConventionSource[] = [];
     const missing: string[] = [];
     const seen = new Set<string>([t.repository.toLowerCase()]); // a repo is never its own source

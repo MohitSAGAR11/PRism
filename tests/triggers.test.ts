@@ -21,7 +21,7 @@ function setup(outcome: "learned" | "unchanged" | "fail" = "learned") {
     }),
   };
   const store = new MemoryConventionStore();
-  const github = new FakeGitHubApp({ 1: [{ fullName: "o/app", private: true }] });
+  const github = new FakeGitHubApp({ 1: [{ id: 7, fullName: "o/app", private: true }] });
   const triggers = new LearningTriggers({
     learner: learner as unknown as ConventionLearner,
     github,

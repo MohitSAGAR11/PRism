@@ -19,7 +19,7 @@ function deps(over: Partial<ReviewJobDeps> = {}) {
   const store = new MemoryConventionStore();
   const runReview = vi.fn(async (_opts: RunOptions) => RESULT);
   const all: ReviewJobDeps = {
-    github: new FakeGitHubApp({ 1: [{ fullName: "o/app", private: false }] }, fakeGitHub(gh)),
+    github: new FakeGitHubApp({ 1: [{ id: 7, fullName: "o/app", private: false }] }, fakeGitHub(gh)),
     store,
     createModelClient: () => ({}) as OpenAI,
     runReview,

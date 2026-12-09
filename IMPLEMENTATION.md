@@ -7400,7 +7400,7 @@ Everything the browser can call in App mode. All JSON. Success bodies are
 |---|---|---|
 | 400 | `invalid_request` | Body isn't JSON or fails validation; `message` names the field |
 | 401 | `unauthorized` | No session, or it expired |
-| 403 | `forbidden` | Installation not in your session |
+| 403 | `forbidden` | Installation not in your session, or a repository you cannot push to |
 | 404 | `not_found` | Repository not in the installation; rule id/text unknown; unknown endpoint |
 | 409 | `conflict` | Sources not usable (with `missing: string[]`); a limit reached |
 | 415 | `unsupported_media` | Non-GET without `Content-Type: application/json` |
@@ -7440,12 +7440,15 @@ Base path `/api/settings`. Below, `INST` = `12345678` and `REPO` = `octo/app`.
 ]}
 ```
 
-**`GET /installations/INST/repos`**: repositories in one installation.
+**`GET /installations/INST/repos`**: repositories in one installation that you can push to.
+(Added after review: being able to see an installation is not enough to manage every
+repository in it. Sign-in records the repositories you have write access to, and the
+session holds their ids. Each item also carries the GitHub repository `id`.)
 
 ```json
 {"data":[
-  {"fullName":"octo/app","private":true},
-  {"fullName":"octo/engineering-standards","private":true}
+  {"id":101,"fullName":"octo/app","private":true},
+  {"id":102,"fullName":"octo/engineering-standards","private":true}
 ]}
 ```
 

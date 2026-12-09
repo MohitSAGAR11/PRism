@@ -21,6 +21,8 @@ const SessionSchema = z.object({
   userId: z.number().int(),
   login: z.string(),
   installationIds: z.array(z.number().int()),
+  /** Repositories (GitHub ids) the user can push to, across those installations. */
+  repoIds: z.array(z.number().int()),
   exp: z.number(),
 });
 

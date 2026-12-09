@@ -10,7 +10,7 @@ function fakeOAuth(over: Partial<OAuthClient> = {}): OAuthClient {
   return {
     authorizeUrl: (state) => `https://github.com/login/oauth/authorize?state=${state}`,
     exchangeCode: vi.fn(async () => "user-token"),
-    identify: vi.fn(async () => ({ userId: 1, login: "octocat", installationIds: [11, 12] })),
+    identify: vi.fn(async () => ({ userId: 1, login: "octocat", installationIds: [11, 12], repoIds: [5] })),
     ...over,
   };
 }
@@ -91,7 +91,7 @@ describe("session cookie", () => {
   async function roundTrip(exp: number, readSecret = SECRET) {
     const app = new Hono();
     app.get("/set", async (c) => {
-      await writeSession(c, SECRET, { userId: 1, login: "a", installationIds: [1], exp });
+      await writeSession(c, SECRET, { userId: 1, login: "a", installationIds: [1], repoIds: [1], exp });
       return c.text("ok");
     });
     app.get("/get", async (c) => c.json(await readSession(c, readSecret)));
@@ -108,10 +108,23 @@ describe("session cookie", () => {
     expect(await roundTrip(Date.now() + 60_000, "t".repeat(32))).toBeNull();
   });
 
+  it("rejects a session from before per-repository access was recorded", async () => {
+    const app = new Hono();
+    app.get("/set", async (c) => {
+      const { setSignedCookie } = await import("hono/cookie");
+      const old = JSON.stringify({ userId: 1, login: "a", installationIds: [1], exp: Date.now() + 60_000 });
+      await setSignedCookie(c, SESSION_COOKIE, old, SECRET);
+      return c.text("ok");
+    });
+    app.get("/get", async (c) => c.json(await readSession(c, SECRET)));
+    const set = await app.request("/set");
+    expect(await (await app.request("/get", { headers: { cookie: cookiesOf(set) } })).json()).toBeNull();
+  });
+
   it("rejects a tampered cookie", async () => {
     const app = new Hono();
     app.get("/get", async (c) => c.json(await readSession(c, SECRET)));
-    const forged = encodeURIComponent(JSON.stringify({ userId: 1, login: "x", installationIds: [1], exp: 9e15 })) + ".bogus";
+    const forged = encodeURIComponent(JSON.stringify({ userId: 1, login: "x", installationIds: [1], repoIds: [1], exp: 9e15 })) + ".bogus";
     const res = await app.request("/get", { headers: { cookie: `${SESSION_COOKIE}=${forged}` } });
     expect(await res.json()).toBeNull();
   });
@@ -137,5 +150,38 @@ describe("GitHubOAuth", () => {
     await expect(
       new GitHubOAuth("id", "secret", undefined, bad as unknown as typeof fetch).exchangeCode("c"),
     ).rejects.toThrow("bad_verification_code");
+  });
+
+  it("keeps only installations and repositories the user can push to", async () => {
+    const json = (body: unknown) =>
+      new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    const repo = (id: number, permissions: Record<string, boolean>) => ({ id, full_name: `o/r${id}`, permissions });
+    const api = vi.fn(async (input: string | URL | Request) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      if (url.pathname === "/user") return json({ id: 9, login: "alice" });
+      if (url.pathname === "/user/installations") return json({ total_count: 2, installations: [{ id: 1 }, { id: 2 }] });
+      if (url.pathname === "/user/installations/1/repositories") {
+        return json({
+          total_count: 3,
+          repositories: [
+            repo(10, { admin: false, maintain: false, push: false, pull: true }), // read-only
+            repo(11, { admin: false, push: true, pull: true }),
+            repo(12, { admin: true, push: true, pull: true }),
+          ],
+        });
+      }
+      if (url.pathname === "/user/installations/2/repositories") {
+        return json({ total_count: 1, repositories: [repo(20, { push: false, pull: true })] });
+      }
+      return new Response("not found", { status: 404 });
+    });
+    vi.stubGlobal("fetch", api);
+    try {
+      const who = await new GitHubOAuth("id", "secret").identify("ghu_x");
+      // Installation 2 is visible, but the user cannot manage anything in it.
+      expect(who).toEqual({ userId: 9, login: "alice", installationIds: [1], repoIds: [11, 12] });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

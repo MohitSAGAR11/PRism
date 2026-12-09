@@ -119,6 +119,8 @@ export interface SummaryOptions {
    */
   knownFingerprints: string[];
   dryRun?: boolean;
+  /** Optional "Risk" section (quality score + recommendation), placed under the headline. */
+  risk?: string;
 }
 
 function detailsBlock(title: string, body: string): string {
@@ -160,6 +162,8 @@ export function renderSummary(opts: SummaryOptions): string {
         " reviewed file(s).";
 
   sections.push("## AI code review\n\n" + headline);
+
+  if (opts.risk) sections.push(opts.risk);
 
   if (split.summaryOnly.length > 0) {
     sections.push(

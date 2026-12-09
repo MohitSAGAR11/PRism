@@ -12,7 +12,8 @@ import { getModelInfo } from "../llm/models.js";
 import { inputBudget } from "../util/tokens.js";
 import { analyze } from "./analyze.js";
 import { renderSummary, splitFindings, type SplitResult } from "./render.js";
-import type { ReviewedFinding } from "./schema.js";
+import { meetsBar, type ReviewedFinding } from "./schema.js";
+import { renderRiskSection } from "./score.js";
 import { verify } from "./verify.js";
 
 export const CONFIG_PATH = ".github/ai-review.yml";
@@ -32,6 +33,11 @@ export interface RunOptions {
    * over SSE). Purely observational: nothing here changes what the run does.
    */
   onEvent?: (event: RunEvent) => void;
+  /**
+   * Rendered team rules (learned + custom) from the database, appended to the
+   * repository conventions. App mode passes them; the Action and the demo do not.
+   */
+  teamRules?: string;
 }
 
 /** Stage-by-stage progress, in the order a run emits it. */
@@ -131,7 +137,8 @@ export async function run(opts: RunOptions): Promise<RunResult> {
     };
   }
 
-  const conventions = await collectConventions(gh, ref, pr.headSha);
+  const fileConventions = await collectConventions(gh, ref, pr.headSha);
+  const conventions = [fileConventions, opts.teamRules ?? ""].filter((s) => s.trim()).join("\n\n");
   const contexts = await buildFileContexts(gh, ref, pr.headSha, files);
 
   const modelInfo = await getModelInfo(opts.openRouterKey, cfg.model);
@@ -166,6 +173,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
     cfg,
     findings: found.findings,
     contextsByPath,
+    conventions,
     onProgress: log,
     onVerdict: (finding, refuted, reason) => emit({ type: "verdict", finding, refuted, reason }),
   });
@@ -203,6 +211,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
     filesReviewed: files.length,
     knownFingerprints,
     dryRun: opts.dryRun,
+    risk: renderRiskSection(checked.survivors.filter((f) => meetsBar(f, cfg))),
   });
 
   let posted = false;

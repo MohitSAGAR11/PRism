@@ -15,6 +15,8 @@ export interface VerifyOptions {
   cfg: Config;
   findings: ReviewedFinding[];
   contextsByPath: Map<string, FileContext>;
+  /** Repository conventions + team rules, so convention findings are judged against them. */
+  conventions?: string;
   onProgress?: (message: string) => void;
   /** Called as each verdict lands, in completion order. Observational only. */
   onVerdict?: (finding: ReviewedFinding, refuted: boolean, reason: string) => void;
@@ -39,7 +41,7 @@ export interface VerifyResult {
  * unchecked one into an inline comment.
  */
 export async function verify(opts: VerifyOptions): Promise<VerifyResult> {
-  const system = buildVerifySystemPrompt();
+  const system = buildVerifySystemPrompt(opts.conventions ?? "");
   const survivors: ReviewedFinding[] = [];
   const refuted: ReviewedFinding[] = [];
   const servedBy = new Set<string>();

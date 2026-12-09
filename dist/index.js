@@ -60647,7 +60647,10 @@ async function verify(opts) {
             opts.onVerdict?.(finding, result.value.refuted, result.value.reason);
             return result;
         }
-        catch {
+        catch (err) {
+            // Keep the reason visible: a silent failure here quietly demotes every
+            // finding below the reporting bar.
+            opts.onProgress?.(`verification failed for "${finding.title}": ${err instanceof Error ? err.message : String(err)}`);
             opts.onVerdict?.(finding, false, "verification call failed; confidence capped");
             return null;
         }

@@ -17,6 +17,8 @@ export interface AppOptions {
   heartbeatMs?: number;
   /** Mounted after the API routes, e.g. static file serving. */
   mountStatic?: (app: Hono) => void;
+  /** Extra API routes (GitHub App mode), mounted before the /api 404 catch-all. */
+  mountApi?: (app: Hono) => void;
 }
 
 const MAX_BODY_BYTES = 4 * 1024;
@@ -163,6 +165,8 @@ export function createApp(opts: AppOptions): Hono {
       }
     },
   );
+
+  opts.mountApi?.(app);
 
   app.all("/api/*", (c) => c.json(errorBody("not_found", "No such endpoint."), 404));
 

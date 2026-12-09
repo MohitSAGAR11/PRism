@@ -14,6 +14,8 @@ import { serve } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { serveStatic } from "@hono/node-server/serve-static";
 import type { Context, Hono } from "hono";
+import { startAppMode, type AppMode } from "../app/bootstrap.js";
+import { loadAppEnv } from "../app/env.js";
 import type { Config } from "../config.js";
 import { createOctokit } from "../github/client.js";
 import { createClient } from "../llm/client.js";
@@ -81,7 +83,7 @@ function mountWeb(webRoot: string): (app: Hono) => void {
   };
 }
 
-function main(): void {
+async function main(): Promise<void> {
   loadEnvFile();
 
   const openRouterKey = process.env["OPENROUTER_API_KEY"]?.trim() || null;
@@ -122,6 +124,11 @@ function main(): void {
     seededRefs.add(key.slice(0, key.lastIndexOf("@")));
   }
 
+  // GitHub App mode: on when GITHUB_APP_ID is set. Connects to MongoDB before
+  // listening, so a bad connection string fails the deploy, not a webhook.
+  const appEnv = loadAppEnv();
+  const appMode: AppMode | null = appEnv ? await startAppMode(appEnv, log) : null;
+
   const app = createApp({
     service,
     clientIp: clientIpResolver(process.env["TRUST_PROXY"] === "1" || process.env["TRUST_PROXY"] === "true"),
@@ -129,6 +136,7 @@ function main(): void {
     samples: () =>
       SAMPLES.map((s) => ({ ...s, cached: seededRefs.has(sampleRef(s.url) ?? "") })),
     mountStatic: mountWeb(resolve(strEnv("WEB_DIST", "web/dist"))),
+    ...(appMode ? { mountApi: (a: Hono) => appMode.mount(a) } : {}),
   });
 
   const server = serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }, (info) => {
@@ -152,6 +160,7 @@ function main(): void {
 
   const shutdown = (): void => {
     log({ msg: "shutdown" });
+    void appMode?.stop();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 5_000).unref();
   };
@@ -159,9 +168,7 @@ function main(): void {
   process.on("SIGINT", shutdown);
 }
 
-try {
-  main();
-} catch (err) {
+main().catch((err: unknown) => {
   process.stderr.write(`fatal: ${err instanceof Error ? err.message : String(err)}\n`);
   process.exit(1);
-}
+});

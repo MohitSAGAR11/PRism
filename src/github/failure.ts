@@ -1,0 +1,61 @@
+import type { GitHubClient, RepoRef } from "./client.js";
+
+/**
+ * When a review fails after GitHub got its 202, the PR author would otherwise
+ * see nothing at all. So the failure is posted on the PR, as one comment that
+ * is *updated* on each failing push (not a new comment per push, which is what
+ * PRHawk does), and deleted once a review succeeds.
+ */
+export const FAILURE_MARKER = "<!-- ai-review:failure -->";
+
+async function findFailureComment(gh: GitHubClient, ref: RepoRef, pull: number): Promise<number | null> {
+  const comments = await gh.paginate(gh.issues.listComments, { ...ref, issue_number: pull, per_page: 100 });
+  const mine = comments.find((c) => (c.body ?? "").includes(FAILURE_MARKER));
+  return mine ? mine.id : null;
+}
+
+export function failureBody(headSha: string, reason: string): string {
+  return [
+    FAILURE_MARKER,
+    "## AI code review could not run",
+    "",
+    `The review of \`${headSha.slice(0, 7)}\` did not complete: ${reason}`,
+    "",
+    "Push a new commit to retry. If this keeps happening, the server log has the details.",
+  ].join("\n");
+}
+
+export async function reportFailure(
+  gh: GitHubClient,
+  ref: RepoRef,
+  pull: number,
+  headSha: string,
+  reason: string,
+): Promise<void> {
+  const body = failureBody(headSha, reason);
+  const existing = await findFailureComment(gh, ref, pull);
+  if (existing) {
+    await gh.issues.updateComment({ ...ref, comment_id: existing, body });
+  } else {
+    await gh.issues.createComment({ ...ref, issue_number: pull, body });
+  }
+}
+
+export async function clearFailure(gh: GitHubClient, ref: RepoRef, pull: number): Promise<void> {
+  const existing = await findFailureComment(gh, ref, pull);
+  if (existing) await gh.issues.deleteComment({ ...ref, comment_id: existing });
+}
+
+/**
+ * A short reason that is safe to show on a public PR. Raw errors can contain
+ * URLs, model names, or provider messages; those stay in the server log.
+ */
+export function describeFailure(err: unknown): string {
+  const status = (err as { status?: unknown } | null)?.status;
+  const message = err instanceof Error ? err.message : String(err);
+  if (status === 401 || status === 403) return "GitHub refused access. Check the App's permissions on this repository.";
+  if (/\b(402|credits?)\b/i.test(message)) return "the model provider account is out of credits.";
+  if (/\b429\b|rate.?limit/i.test(message)) return "the model provider is rate limiting. It will work on a later push.";
+  if (/timeout|timed out|abort/i.test(message)) return "the review took too long and was stopped.";
+  return "an internal error occurred.";
+}

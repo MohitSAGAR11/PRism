@@ -1,0 +1,100 @@
+import { describe, expect, it, vi } from "vitest";
+import type OpenAI from "openai";
+import { reviewPullRequest, type ReviewJobDeps, type ReviewTask } from "../src/app/review-job.js";
+import { MemoryConventionStore } from "../src/conventions/memory-store.js";
+import { installationScope } from "../src/conventions/scopes.js";
+import { describeFailure, FAILURE_MARKER, failureBody, reportFailure } from "../src/github/failure.js";
+import type { RunOptions, RunResult } from "../src/review/run.js";
+import { FakeGitHubApp, fakeGitHub, fakeState } from "./helpers/fake-github.js";
+
+const TASK: ReviewTask = { kind: "review", installationId: 1, repository: "o/app", pull: 7, headSha: "abcdef1234" };
+
+const RESULT = {
+  split: { inline: [], summaryOnly: [], belowBar: [], duplicates: [] },
+  usage: { promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0 },
+} as unknown as RunResult;
+
+function deps(over: Partial<ReviewJobDeps> = {}) {
+  const gh = fakeState();
+  const store = new MemoryConventionStore();
+  const runReview = vi.fn(async (_opts: RunOptions) => RESULT);
+  const all: ReviewJobDeps = {
+    github: new FakeGitHubApp({ 1: [{ fullName: "o/app", private: false }] }, fakeGitHub(gh)),
+    store,
+    createModelClient: () => ({}) as OpenAI,
+    runReview,
+    openRouterKey: "sk-or-test",
+    model: "find/model",
+    verifyModel: "verify/model",
+    maxTeamRules: 40,
+    timeoutMs: 60_000,
+    log: () => {},
+    ...over,
+  };
+  return { all, gh, store, runReview };
+}
+
+describe("reviewPullRequest", () => {
+  it("runs the pipeline with posting on, server models, and the repo's team rules", async () => {
+    const { all, store, runReview } = deps();
+    await store.addCustom(installationScope(1, "o/app"), {
+      rule: "Never log tokens",
+      rationale: "security",
+      category: "security",
+      severity: "high",
+    });
+    await reviewPullRequest(all, TASK, new AbortController().signal);
+    const opts = runReview.mock.calls[0]![0];
+    expect(opts.dryRun).toBe(false);
+    expect(opts.ref).toEqual({ owner: "o", repo: "app" });
+    expect(opts.pull).toBe(7);
+    expect(opts.inputs).toEqual({ model: "find/model", verifyModel: "verify/model", fallbackModels: [] });
+    expect(opts.teamRules).toContain("Never log tokens");
+  });
+
+  it("clears an earlier failure comment after a successful review", async () => {
+    const { all, gh } = deps();
+    gh.comments.push({ id: 1, body: failureBody("abc", "x") });
+    await reviewPullRequest(all, TASK, new AbortController().signal);
+    expect(gh.comments).toEqual([]);
+  });
+
+  it("posts one failure comment and rethrows when the review fails", async () => {
+    const { all, gh } = deps({ runReview: vi.fn(async () => Promise.reject(new Error("429 rate limited"))) });
+    await expect(reviewPullRequest(all, TASK, new AbortController().signal)).rejects.toThrow("429");
+    await expect(reviewPullRequest(all, TASK, new AbortController().signal)).rejects.toThrow("429");
+    expect(gh.comments).toHaveLength(1); // updated, not duplicated
+    expect(gh.comments[0]?.body).toContain(FAILURE_MARKER);
+    expect(gh.comments[0]?.body).toContain("rate limiting");
+  });
+
+  it("stays silent when a newer push superseded the review", async () => {
+    const controller = new AbortController();
+    const { all, gh } = deps({
+      runReview: vi.fn(async () => {
+        controller.abort();
+        throw new Error("aborted");
+      }),
+    });
+    await reviewPullRequest(all, TASK, controller.signal);
+    expect(gh.comments).toEqual([]);
+  });
+});
+
+describe("failure comments", () => {
+  it("maps errors to reasons that are safe to show publicly", () => {
+    expect(describeFailure(Object.assign(new Error("x"), { status: 403 }))).toMatch(/permissions/);
+    expect(describeFailure(new Error("402 Insufficient credits"))).toMatch(/credits/);
+    expect(describeFailure(new Error("The operation was aborted due to timeout"))).toMatch(/too long/);
+    expect(describeFailure(new Error("secret internal detail at https://x"))).toBe("an internal error occurred.");
+  });
+
+  it("creates the comment once and updates it afterwards", async () => {
+    const gh = fakeState();
+    const client = fakeGitHub(gh);
+    await reportFailure(client, { owner: "o", repo: "r" }, 1, "aaaaaaa1", "first");
+    await reportFailure(client, { owner: "o", repo: "r" }, 1, "bbbbbbb2", "second");
+    expect(gh.calls).toEqual(["issues.createComment", "issues.updateComment"]);
+    expect(gh.comments[0]?.body).toContain("`bbbbbbb`");
+  });
+});

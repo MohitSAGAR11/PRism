@@ -18,6 +18,7 @@ import type { Config } from "../config.js";
 import { createOctokit } from "../github/client.js";
 import { createClient } from "../llm/client.js";
 import { run } from "../review/run.js";
+import { boundFetch } from "../util/abort.js";
 import { loadEnvFile } from "../util/env.js";
 import { createApp } from "./app.js";
 import { resolveClientIp } from "./ip.js";
@@ -46,12 +47,6 @@ function effortEnv(): Config["effort"] {
   const v = strEnv("REVIEW_EFFORT", "medium");
   if (v !== "low" && v !== "medium" && v !== "high") throw new Error(`REVIEW_EFFORT must be low, medium or high`);
   return v;
-}
-
-/** Bind every request a client makes to `signal`, on top of its own. */
-function boundFetch(signal: AbortSignal): typeof fetch {
-  return (input, init) =>
-    fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal });
 }
 
 function clientIpResolver(trustProxy: boolean): (c: Context) => string {

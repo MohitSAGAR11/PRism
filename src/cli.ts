@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
 import { SEVERITIES, type Config, type Severity } from "./config.js";
 import { createOctokit, parsePullRef } from "./github/client.js";
 import { createClient, formatUsage } from "./llm/client.js";
 import { renderForTerminal } from "./review/render.js";
 import { run } from "./review/run.js";
 import { loadEnvFile } from "./util/env.js";
+import { localGitHubToken } from "./util/github-token.js";
 
 const USAGE = `ai-pr-reviewer - review a GitHub pull request
 
@@ -82,17 +82,6 @@ function parseArgs(argv: string[]): Args {
   return args;
 }
 
-/** Reuse the gh CLI session so a local run needs no extra token setup. */
-function githubToken(): string {
-  const fromEnv = process.env["GITHUB_TOKEN"] ?? process.env["GH_TOKEN"];
-  if (fromEnv) return fromEnv;
-  try {
-    return execFileSync("gh", ["auth", "token"], { encoding: "utf8" }).trim();
-  } catch {
-    throw new Error("No GITHUB_TOKEN set and `gh auth token` failed. Run `gh auth login`.");
-  }
-}
-
 async function main(): Promise<void> {
   loadEnvFile();
   const args = parseArgs(process.argv.slice(2));
@@ -106,7 +95,7 @@ async function main(): Promise<void> {
     : (m: string) => process.stderr.write(`  ${m}\n`);
 
   const result = await run({
-    gh: createOctokit(githubToken()),
+    gh: createOctokit(localGitHubToken()),
     client: createClient(openRouterKey),
     openRouterKey,
     ref: { owner, repo },

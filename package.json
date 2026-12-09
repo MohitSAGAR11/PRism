@@ -15,6 +15,7 @@
     "test:watch": "vitest",
     "eval": "tsx src/eval.ts",
     "review": "tsx src/cli.ts",
+    "learn": "tsx src/learn-cli.ts",
     "check:plumbing": "tsx scripts/plumbing-check.ts",
     "check:model": "tsx scripts/smoke-model.ts",
     "build:server": "ncc build src/server/main.ts -o dist-server --minify",

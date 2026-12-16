@@ -1,5 +1,5 @@
 node_modules/
-dist-cli/
+cli/dist/
 *.log
 .env
 .DS_Store
@@ -10,3 +10,7 @@ dist-server/
 web/dist/
 *.pem
 
+
+# Local design-tool notes
+.impeccable/
+PRODUCT.md

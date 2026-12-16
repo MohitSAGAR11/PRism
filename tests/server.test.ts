@@ -593,6 +593,16 @@ describe("GET endpoints", () => {
 // Hardening from the security review
 // ---------------------------------------------------------------------------
 
+describe("modelFailureMessage", () => {
+  it("does not promise the daily free limit clears in a minute", async () => {
+    const { modelFailureMessage } = await import("../src/server/service.js");
+    const raw = "429 Rate limit exceeded: free-models-per-day.";
+    expect(modelFailureMessage(raw, false)).toMatch(/own OpenRouter key.*midnight UTC/);
+    expect(modelFailureMessage(raw, true)).toMatch(/^Your OpenRouter key.*midnight UTC/);
+    expect(modelFailureMessage("429 slow down", false)).toMatch(/in a minute/);
+  });
+});
+
 describe("resolveClientIp", () => {
   it("trusts only the last X-Forwarded-For hop behind a proxy", async () => {
     const { resolveClientIp } = await import("../src/server/ip.js");

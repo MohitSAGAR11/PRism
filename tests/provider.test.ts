@@ -39,6 +39,8 @@ describe("model errors", () => {
     ["402 Insufficient credits", /out of credits/],
     ["404 model not found", /does not have that model/],
     ["429 slow down", /rate limiting/],
+    ["429 Rate limit exceeded: free-models-per-day. Add 10 credits", /free model requests for today/],
+    ["400 x/y is a decisions model and cannot be used with the chat/completions endpoint.", /cannot write a review/],
     ["503 upstream", /outage/],
     ["Connection error.", /could not be reached/],
     ["something at https://internal/secret", /^the model call failed\.$/],

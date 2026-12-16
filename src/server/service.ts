@@ -1,7 +1,7 @@
 import type OpenAI from "openai";
 import type { Config } from "../config.js";
 import type { GitHubClient } from "../github/client.js";
-import { ModelUnavailableError } from "../llm/errors.js";
+import { isDailyFreeLimit, ModelUnavailableError } from "../llm/errors.js";
 import { openRouter } from "../llm/provider.js";
 import type { RunEvent, RunOptions, RunResult } from "../review/run.js";
 import { LruCache, SlidingWindowLimiter, type Clock } from "./limits.js";
@@ -110,6 +110,11 @@ export function modelFailureMessage(raw: string, byok: boolean): string {
     return byok
       ? "OpenRouter rejected that key. Check it at openrouter.ai/keys."
       : "The demo's shared model key was rejected. Paste your own OpenRouter key to run this review.";
+  }
+  if (isDailyFreeLimit(raw)) {
+    return byok
+      ? "Your OpenRouter key has used its free model requests for today. They reset at midnight UTC."
+      : "The demo has used its free reviews for today. Paste your own OpenRouter key, or come back after midnight UTC.";
   }
   if (status === "429") return "The model provider is rate limiting right now. Try again in a minute.";
   return `The model call failed: ${redactSecrets(raw).slice(0, 300)}`;

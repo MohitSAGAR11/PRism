@@ -7,9 +7,11 @@ import type { ModelProvider } from "../llm/provider.js";
 import { mapPool } from "../util/pool.js";
 import { redactSecrets } from "../util/redact.js";
 import { buildVerifySystemPrompt, buildVerifyUserPrompt } from "./prompt.js";
-import { clampConfidence, VerdictSchema, type ReviewedFinding } from "./schema.js";
+import { clampConfidence, toVerdict, VerdictResponseSchema, type ReviewedFinding } from "./schema.js";
 
 const VERIFY_CONCURRENCY = 4;
+/** Reasoning counts towards this, and a cut-off answer is an unchecked finding. */
+const VERIFY_MAX_TOKENS = 8_000;
 
 export interface VerifyOptions {
   client: OpenAI;
@@ -64,13 +66,14 @@ export async function verify(opts: VerifyOptions): Promise<VerifyResult> {
         fallbackModels: opts.cfg.fallbackModels,
         system,
         user: buildVerifyUserPrompt(finding, code),
-        schema: VerdictSchema,
+        schema: VerdictResponseSchema,
         schemaName: "verdict",
         effort: opts.cfg.effort,
-        maxTokens: 4_000,
+        maxTokens: VERIFY_MAX_TOKENS,
       });
-      opts.onVerdict?.(finding, result.value.refuted, result.value.reason);
-      return result;
+      const verdict = toVerdict(result.value);
+      opts.onVerdict?.(finding, verdict.refuted, verdict.reason);
+      return { verdict, usage: result.usage, servedBy: result.servedBy };
     } catch (err) {
       // Keep the reason visible: a silent failure here quietly demotes every
       // finding below the reporting bar.
@@ -101,7 +104,7 @@ export async function verify(opts: VerifyOptions): Promise<VerifyResult> {
 
     usage = addUsage(usage, result.usage);
     servedBy.add(result.servedBy);
-    const verdict = result.value;
+    const { verdict } = result;
 
     if (verdict.refuted) {
       refuted.push({ ...finding, verdict });

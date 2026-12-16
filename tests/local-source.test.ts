@@ -153,7 +153,7 @@ describe("reviewSource on local changes", () => {
       file: "src/a.ts", line: 2, category: "bug", severity: "high", confidence: 0.95,
       title: "Wrong case", body: "b", failure_scenario: "f", suggested_patch: null,
     };
-    const answers = [{ findings: [finding] }, { refuted: false, reason: "real", corrected_severity: null, corrected_confidence: null }];
+    const answers = [{ findings: [finding] }, { reason: "real", conclusion: "finding_is_correct", corrected_severity: null, corrected_confidence: null }];
     const result = await reviewSource(await localSource({ cwd: dir }), {
       client: client(() => ({ model: "m", choices: [{ message: { content: JSON.stringify(answers.shift()) } }] })),
       provider, inputs: { model: "m" }, dryRun: true,

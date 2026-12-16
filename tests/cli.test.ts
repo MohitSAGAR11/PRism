@@ -181,7 +181,7 @@ describe("arguments and output", () => {
 
   it("prints findings above the bar, worst first, and says what was left out", () => {
     const finding = (title: string, severity: string, confidence = 0.9) => ({
-      file: "a.ts", line: 3, category: "bug", severity, confidence, title, body: "Body.", failure_scenario: "x=0", suggested_patch: null, fingerprint: title,
+      file: "a.ts", line: 3, category: "bug", severity, confidence, title, body: "Body.", failure_scenario: "x=0", suggested_patch: null, fingerprint: title, defectKey: title,
     });
     const result = {
       cfg: DEFAULT_CONFIG,

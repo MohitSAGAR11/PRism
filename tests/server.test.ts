@@ -6,7 +6,7 @@ import { parseFile } from "../src/github/diff.js";
 import { ZERO_USAGE } from "../src/llm/client.js";
 import { splitFindings } from "../src/review/render.js";
 import type { RunOptions, RunResult } from "../src/review/run.js";
-import { fingerprint, type Finding, type ReviewedFinding } from "../src/review/schema.js";
+import { defectKey, fingerprint, type Finding, type ReviewedFinding } from "../src/review/schema.js";
 import { createApp } from "../src/server/app.js";
 import { LruCache, SlidingWindowLimiter } from "../src/server/limits.js";
 import { buildFindings, makeReadOnly, ReadOnlyViolation } from "../src/server/result.js";
@@ -207,7 +207,7 @@ function finding(over: Partial<Finding> = {}): ReviewedFinding {
     suggested_patch: null,
     ...over,
   };
-  return { ...f, fingerprint: fingerprint(f, FILE) };
+  return { ...f, fingerprint: fingerprint(f, FILE), defectKey: defectKey(f, FILE) };
 }
 
 function fakeRunResult(): RunResult {

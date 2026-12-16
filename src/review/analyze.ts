@@ -11,6 +11,7 @@ import { redactSecrets } from "../util/redact.js";
 import { buildReviewSystemPrompt, buildReviewUserPrompt } from "./prompt.js";
 import {
   clampConfidence,
+  defectKey,
   fingerprint,
   FindingsResponseSchema,
   type Finding,
@@ -88,10 +89,8 @@ export async function analyze(opts: AnalyzeOptions): Promise<AnalyzeResult> {
       // findings cannot be anchored and are not trustworthy either.
       if (!allowed.has(raw.file)) continue;
       const finding: Finding = { ...raw, confidence: clampConfidence(raw.confidence) };
-      findings.push({
-        ...finding,
-        fingerprint: fingerprint(finding, opts.filesByPath.get(finding.file)),
-      });
+      const file = opts.filesByPath.get(finding.file);
+      findings.push({ ...finding, fingerprint: fingerprint(finding, file), defectKey: defectKey(finding, file) });
     }
   }
 

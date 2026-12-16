@@ -127,7 +127,8 @@ describe.skipIf(!mongoUrl)("MongoConventionStore (MONGODB_TEST_URL)", () => {
   let handle: MongoHandle | undefined;
   let run = 0;
   storeContract(async () => {
-    if (handle) await handle.client.close();
+    await handle?.db.dropDatabase();
+    await handle?.client.close();
     // A fresh database per test, so tests never see each other's documents.
     handle = await connectMongo(mongoUrl!, `prism_test_${process.pid}_${run++}`);
     await handle.db.dropDatabase();

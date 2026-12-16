@@ -27,19 +27,38 @@ export type Finding = z.infer<typeof FindingSchema>;
 
 export const FindingsResponseSchema = z.object({ findings: z.array(FindingSchema) }).strict();
 
-export const VerdictSchema = z
+/**
+ * What the verifier is asked for. Models write the fields in this order, so
+ * `reason` comes first: a conclusion written before its reasoning can
+ * contradict it. The conclusion is spelled out rather than a `refuted` boolean,
+ * because one model answered "the finding is correct" with `refuted: true` and
+ * a real bug was dropped.
+ */
+export const VerdictResponseSchema = z
   .object({
-    refuted: z.boolean(),
     reason: z.string(),
+    conclusion: z.enum(["finding_is_correct", "finding_is_wrong"]),
     corrected_severity: z.enum(SEVERITIES).nullable(),
     corrected_confidence: z.number().nullable(),
   })
   .strict();
 
-export type Verdict = z.infer<typeof VerdictSchema>;
+export interface Verdict {
+  refuted: boolean;
+  reason: string;
+  corrected_severity: Severity | null;
+  corrected_confidence: number | null;
+}
+
+export function toVerdict({ conclusion, ...rest }: z.infer<typeof VerdictResponseSchema>): Verdict {
+  return { ...rest, refuted: conclusion === "finding_is_wrong" };
+}
 
 export interface ReviewedFinding extends Finding {
+  /** Identifies this finding within one run. */
   fingerprint: string;
+  /** Recognises the same defect on a later push, however it is worded. */
+  defectKey: string;
   verdict?: Verdict;
 }
 
@@ -48,22 +67,41 @@ export function clampConfidence(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
+function shortHash(parts: string[]): string {
+  return createHash("sha256").update(parts.join("|")).digest("hex").slice(0, 16);
+}
+
 /**
- * Stable identity for a finding across pushes.
+ * Identity of a finding within one run, its title included, so two different
+ * defects on the same line stay two findings.
  *
- * Keyed on the normalized content of the cited line rather than its number, so
- * inserting code above a defect does not resurrect a comment the bot already
- * posted, while genuinely editing that line does surface it again.
+ * Like `defectKey`, it is keyed on the normalized content of the cited line
+ * rather than its number: inserting code above a defect does not resurrect a
+ * comment the bot already posted, while editing that line does.
  */
 export function fingerprint(finding: Finding, file: ParsedFile | undefined): string {
   const code = file ? normalizedLineContent(file, finding.line) : "";
-  const material = [
-    finding.file,
-    code,
-    finding.category,
-    finding.title.trim().toLowerCase(),
-  ].join("|");
-  return createHash("sha256").update(material).digest("hex").slice(0, 16);
+  return shortHash([finding.file, code, finding.category, finding.title.trim().toLowerCase()]);
+}
+
+/** Models call the same defect a bug on one run and an edge case on the next. */
+function defectKind(category: Category): string {
+  return category === "bug" || category === "edge-case" ? "correctness" : category;
+}
+
+/**
+ * Identity of a defect across pushes. The title is left out because the model
+ * rewords it from one run to the next, and every rewording was posted again.
+ *
+ * Without the title, the cited line has to name one place in the file. A line
+ * outside the diff, or one that appears more than once, such as `return null;`,
+ * does not, so those keep the stricter fingerprint.
+ */
+export function defectKey(finding: Finding, file: ParsedFile | undefined): string {
+  const code = file ? normalizedLineContent(file, finding.line) : "";
+  const places = file && code ? [...file.lineContent.keys()].filter((n) => normalizedLineContent(file, n) === code) : [];
+  if (places.length !== 1) return fingerprint(finding, file);
+  return shortHash(["defect", finding.file, code, defectKind(finding.category)]);
 }
 
 export const FINGERPRINT_PREFIX = "ai-review:fp=";

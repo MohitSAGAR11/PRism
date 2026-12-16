@@ -13,7 +13,7 @@ import { getModelInfo } from "../llm/models.js";
 import { isOpenRouter, type ModelProvider } from "../llm/provider.js";
 import { inputBudget } from "../util/tokens.js";
 import { analyze } from "./analyze.js";
-import { renderSummary, splitFindings, type SplitResult } from "./render.js";
+import { renderSummary, reportedKeys, splitFindings, type SplitResult } from "./render.js";
 import { meetsBar, type ReviewedFinding } from "./schema.js";
 import { renderRiskSection } from "./score.js";
 import { pullRequestSource, type ReviewSource } from "./source.js";
@@ -243,7 +243,7 @@ export async function reviewSource(
     ...alreadyPosted,
     ...checked.survivors
       .filter((f) => !split.belowBar.includes(f))
-      .map((f) => f.fingerprint),
+      .flatMap(reportedKeys),
   ];
 
   const summary = renderSummary({

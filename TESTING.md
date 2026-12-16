@@ -251,7 +251,17 @@ If a model reports `RESULT FAILED`, run the same slug against
 tier 0b before touching anything else. A failure here is almost always a
 parameter the endpoint doesn't accept, not a bug in the review logic.
 
-### 2b. A full review, dry (a few cents)
+### 2b. Can the verify model be trusted? (fractions of a cent)
+
+```bash
+npm run check:verifier                         # the default verify model
+npm run check:verifier -- some/other-model     # before switching to it
+```
+
+Seven small calls: five false alarms it should refute and two real bugs it should
+keep. Any `BAD` line means that model would post noise or drop real findings.
+
+### 2c. A full review, dry (a few cents)
 
 ```bash
 npm run review -- 'owner/repo#123'
@@ -296,7 +306,7 @@ Note the input budget: a million-token context window means almost any PR
 becomes a single request group. That is correct, but it makes `effort: high` on
 a large PR one expensive call rather than several cheap ones.
 
-### 2c. Every CLI path
+### 2d. Every CLI path
 
 ```bash
 npm run review -- 'owner/repo#123' --post
@@ -556,7 +566,7 @@ Every checkpoint from the original build guide, and where it lives here:
 | 5 grouping, 6 fingerprints, 7 the two passes, 8 render/split, 9 ledger | 0 |
 | 10 plumbing check | 1 |
 | 11 the bundle | 4 |
-| 12 CLI error paths | 2c |
-| 13 first real review | 2b |
+| 12 CLI error paths | 2d |
+| 13 first real review | 2c |
 | 14 scratch repo and the second push | 3 |
 | 15 eval harness | 5 |

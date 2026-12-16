@@ -53,10 +53,17 @@ resulting wrong behaviour — `orders=[] makes total() divide by zero`. This is 
 filter, not documentation: there is no plausible failing input for "consider
 extracting this method", so vague findings mostly stop appearing at the source.
 
-**Content-keyed fingerprints.** Each finding is identified by a hash of the file
-path, the *normalized content of the cited line*, the category and the title —
-deliberately **not** the line number. Inserting code above a defect does not
-resurrect a comment already posted; editing that line does surface it again.
+**Content-keyed identity.** Each defect is recognised by a hash of the file path,
+the *normalized content of the cited line* and the kind of defect — deliberately
+**not** the line number or the model's wording. Inserting code above a defect, or
+the model rephrasing it, does not resurrect a comment already posted; editing
+that line does surface it again.
+
+**Does it hold up?** In the [December 2026 field test](TEST-RESULTS.md), on real
+pull requests with planted bugs, PRism reported all 6 real problems, put all 6
+comments on the exact line, flagged none of the 5 lookalikes, and recognised all
+8 repeat findings on later runs. It is a small test, and the report says what it
+does not cover.
 
 ## Install
 

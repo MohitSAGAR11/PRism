@@ -22,6 +22,14 @@ const SEVERITY_LABEL: Record<string, string> = {
   low: "low",
 };
 
+/**
+ * Everything that marks a finding as reported. The fingerprint is still written
+ * and read so comments posted before defect keys existed are recognised.
+ */
+export function reportedKeys(f: ReviewedFinding): string[] {
+  return [...new Set([f.fingerprint, f.defectKey])];
+}
+
 function findingBody(f: ReviewedFinding, includeFingerprint: boolean): string {
   const parts = [
     "**" + SEVERITY_LABEL[f.severity] + " / " + f.category + "** - " + f.title,
@@ -35,7 +43,7 @@ function findingBody(f: ReviewedFinding, includeFingerprint: boolean): string {
     parts.push("", "```suggestion", f.suggested_patch.replace(/\n+$/, ""), "```");
   }
 
-  if (includeFingerprint) parts.push("", fingerprintMarker(f.fingerprint));
+  if (includeFingerprint) parts.push("", ...reportedKeys(f).map(fingerprintMarker));
   return parts.join("\n");
 }
 
@@ -43,7 +51,7 @@ export interface SplitOptions {
   findings: ReviewedFinding[];
   filesByPath: Map<string, ParsedFile>;
   cfg: Config;
-  /** Fingerprints this bot has already posted on the PR. */
+  /** Fingerprints and defect keys this bot has already posted on the PR. */
   alreadyPosted: Set<string>;
 }
 
@@ -75,7 +83,7 @@ export function splitFindings(opts: SplitOptions): SplitResult {
     if (seen.has(f.fingerprint)) continue;
     seen.add(f.fingerprint);
 
-    if (opts.alreadyPosted.has(f.fingerprint)) {
+    if (reportedKeys(f).some((key) => opts.alreadyPosted.has(key))) {
       duplicates.push(f);
       continue;
     }
@@ -148,21 +156,22 @@ function findingLine(f: ReviewedFinding): string {
   );
 }
 
+function headline(split: SplitResult, filesReviewed: number): string {
+  const files = `${filesReviewed} reviewed file(s)`;
+  if (split.inline.length > 0 || split.summaryOnly.length > 0) {
+    return `Left ${split.inline.length} inline comment(s) across ${files}.`;
+  }
+  if (split.duplicates.length > 0) {
+    return `Nothing new in ${files}. ${split.duplicates.length} finding(s) from an earlier push still apply.`;
+  }
+  return `No blocking issues found in ${files}.`;
+}
+
 export function renderSummary(opts: SummaryOptions): string {
   const { split } = opts;
-  const posted = split.inline.length;
   const sections: string[] = [];
 
-  const headline =
-    posted === 0 && split.summaryOnly.length === 0
-      ? "No blocking issues found in " + String(opts.filesReviewed) + " reviewed file(s)."
-      : "Left " +
-        String(posted) +
-        " inline comment(s) across " +
-        String(opts.filesReviewed) +
-        " reviewed file(s).";
-
-  sections.push("## AI code review\n\n" + headline);
+  sections.push("## AI code review\n\n" + headline(split, opts.filesReviewed));
 
   if (opts.risk) sections.push(opts.risk);
 

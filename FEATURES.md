@@ -372,7 +372,9 @@ A finding is refuted when:
 **The flow.**
 
 1. `mapPool()` runs up to **4** verifications concurrently, one small call per
-   candidate, capped at 4,000 output tokens.
+   candidate, capped at 8,000 output tokens. The model writes its `reason` first
+   and then a `conclusion`, `finding_is_correct` or `finding_is_wrong`, so the
+   verdict follows from the reasoning instead of preceding it.
 2. A refuted finding moves to a collapsed *"Dropped by verification"* block in
    the summary, with the refuting reason — visible, not hidden.
 3. A survivor may have its severity or confidence *corrected* — lowered freely,
@@ -425,12 +427,12 @@ the summary rather than risking the whole post.
 | `inline` | anchorable, under the cap | Review comment on the line, with a `suggestion` block if a patch exists |
 | `summaryOnly` | line outside the diff, or over `max_inline_comments` | Visible list — *"Findings not anchored inline"* |
 | `belowBar` | under severity or confidence | Collapsed block |
-| `duplicates` | fingerprint already posted | Collapsed block |
+| `duplicates` | defect already posted | Collapsed block |
 
 **The flow.**
 
 1. Findings are ranked, then de-duplicated within the run by fingerprint.
-2. Already-posted fingerprints are pulled out first, then below-bar findings.
+2. Already-posted defects are pulled out first, then below-bar findings.
 3. The rest are anchored while the inline count is under `max_inline_comments`
    (default 15); the remainder is demoted — **never dropped**.
 4. `renderSummary()` composes the comment: headline, unanchored findings, then
@@ -443,16 +445,27 @@ the summary rather than risking the whole post.
 
 **Files:** `src/review/schema.ts`, `src/github/comments.ts`
 
-Repetition gets a bot muted faster than false positives do. Each finding is
-identified by a SHA-256 of four things — and deliberately *not* the line number:
+Repetition gets a bot muted faster than false positives do. Each finding carries
+two hashes, and deliberately neither includes the line number:
 
 ```
-sha256( file path | normalized content of the cited line | category | title )
-       .slice(0, 16)   ->   <!-- ai-review:fp=a1b2c3d4e5f60718 -->
+fingerprint  sha256( file | normalized cited line | category | title )
+defect key   sha256( file | normalized cited line | kind of defect )
+             .slice(0, 16)   ->   <!-- ai-review:fp=a1b2c3d4e5f60718 -->
 ```
+
+The **fingerprint** tells findings apart within one run, so two different defects
+on one line are both reported. The **defect key** recognises a defect on later
+pushes. It leaves out the title, which models reword from run to run, and counts
+`bug` and `edge-case` as one kind, because models swap those too. Both are written
+to the comment, and matching either one is enough.
 
 So inserting code *above* a defect does not resurrect a comment already posted.
 Editing that line does surface it again — which is what you want.
+
+A cited line that is outside the diff, or appears in it more than once, such as
+`return null;`, does not name one place. Those findings use the fingerprint alone.
+Only the diff is searched, so a copy of the line elsewhere in the file is not seen.
 
 **The flow.**
 
@@ -465,10 +478,10 @@ Editing that line does surface it again — which is what you want.
 4. Both are read back on the next push, so the ledger accumulates across the life
    of the PR.
 
-> **Field-tested limit.** The hash includes the model's own `title`, so dedupe
-> only holds when the model phrases the finding the same way twice. A reworded
-> title for the same defect produces a new fingerprint and posts again.
-> Line-shift immunity — the part that matters most — does work as designed.
+> **Known limit.** If the model cites a *different* line for the same defect, it
+> counts as new and posts again. The other way round, a second defect of the same
+> kind on a line already commented on is listed under *"Already reported"*
+> rather than posted.
 
 ### 14. Posting, and the 422 degrade path
 
@@ -729,15 +742,16 @@ the reviewer is itself a security finding.
 
 ## Known limits
 
-### Two defects found in field testing
+### What field testing has and has not settled
 
-See [TEST-RESULTS.md](TEST-RESULTS.md) for the run that surfaced these.
+See [TEST-RESULTS.md](TEST-RESULTS.md).
 
-1. **Dedupe is wording-sensitive.** The fingerprint hashes the model's own title,
-   so a reworded title for the same defect posts again. Line-shift immunity works.
-2. **The verify model can invert its own verdict** — reasoning toward "this is
-   real" and then setting `refuted: true`, or the reverse. Read the refuted block
-   before trusting a quiet review.
+1. **The two defects found in August 2026 are fixed:** comments repeated when the
+   model reworded a title, and a verify model that argued a bug was real and then
+   refuted it.
+2. **The second pass is only as good as its model.** Run
+   `npm run check:verifier -- <model>` before relying on a new one, and read the
+   *"Dropped by verification"* block before trusting a quiet review.
 
 ### Deliberate non-goals
 

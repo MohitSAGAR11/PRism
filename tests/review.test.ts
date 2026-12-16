@@ -3,6 +3,7 @@ import { DEFAULT_CONFIG, parseFileConfig, resolveConfig, type Config } from "../
 import { parseFile } from "../src/github/diff.js";
 import {
   clampConfidence,
+  defectKey,
   extractFingerprints,
   fingerprint,
   fingerprintMarker,
@@ -37,7 +38,7 @@ function makeFinding(over: Partial<Finding> = {}): Finding {
 
 function reviewed(over: Partial<Finding> = {}): ReviewedFinding {
   const f = makeFinding(over);
-  return { ...f, fingerprint: fingerprint(f, parsed) };
+  return { ...f, fingerprint: fingerprint(f, parsed), defectKey: defectKey(f, parsed) };
 }
 
 const cfg: Config = { ...DEFAULT_CONFIG };
@@ -113,6 +114,40 @@ describe("fingerprints", () => {
   });
 });
 
+describe("defectKey", () => {
+  it("is the same when the model rewords the title", () => {
+    expect(defectKey(makeFinding({ title: "Loop reads past the end of the array" }), parsed)).toBe(
+      defectKey(makeFinding(), parsed),
+    );
+  });
+
+  it("treats bug and edge-case as one kind, because models swap them between runs", () => {
+    expect(defectKey(makeFinding({ category: "edge-case" }), parsed)).toBe(defectKey(makeFinding(), parsed));
+  });
+
+  it("keeps other kinds of defect on the same line apart", () => {
+    expect(defectKey(makeFinding({ category: "security" }), parsed)).not.toBe(defectKey(makeFinding(), parsed));
+  });
+
+  it("changes when the cited line is edited", () => {
+    const edited = parseFile({ filename: "src/app.ts", status: "modified", patch: PATCH.replace("b = 2", "b = 99") });
+    expect(defectKey(makeFinding(), edited)).not.toBe(defectKey(makeFinding(), parsed));
+  });
+
+  it("falls back to the wording when the line does not identify one place", () => {
+    const repeated = parseFile({
+      filename: "src/app.ts",
+      status: "modified",
+      patch: ["@@ -1,1 +1,4 @@", " const a = 1;", "+return null;", "+use(a);", "+return null;"].join("\n"),
+    });
+    for (const [file, line] of [[repeated, 2], [parsed, 500]] as const) {
+      const a = makeFinding({ line, title: "first defect" });
+      const b = makeFinding({ line, title: "second defect" });
+      expect(defectKey(a, file)).not.toBe(defectKey(b, file));
+    }
+  });
+});
+
 describe("meetsBar", () => {
   const opts = { severityThreshold: "medium" as const, minConfidence: 0.7, focus: [] };
 
@@ -176,6 +211,34 @@ describe("splitFindings", () => {
     });
     expect(result.inline).toHaveLength(0);
     expect(result.duplicates).toHaveLength(1);
+  });
+
+  it("suppresses a reworded finding, going by what the earlier comment recorded", () => {
+    const split = (findings: ReviewedFinding[], alreadyPosted: Set<string>) =>
+      splitFindings({ findings, filesByPath, cfg, alreadyPosted });
+    const first = split([reviewed({ title: "fetchOrder ignores HTTP status" })], new Set());
+    const posted = new Set(extractFingerprints(first.inline[0]!.body));
+
+    const second = split([reviewed({ title: "fetchOrder does not check res.ok" })], posted);
+
+    expect(second.inline).toHaveLength(0);
+    expect(second.duplicates).toHaveLength(1);
+  });
+
+  it("still recognises comments posted before defect keys existed", () => {
+    const f = reviewed();
+    const result = splitFindings({ findings: [f], filesByPath, cfg, alreadyPosted: new Set([f.fingerprint]) });
+    expect(result.duplicates).toHaveLength(1);
+  });
+
+  it("posts two different defects found on one line in the same run", () => {
+    const result = splitFindings({
+      findings: [reviewed({ title: "first defect" }), reviewed({ title: "second defect" })],
+      filesByPath,
+      cfg,
+      alreadyPosted: new Set(),
+    });
+    expect(result.inline).toHaveLength(2);
   });
 
   it("collapses two identical findings from different groups", () => {
@@ -252,6 +315,14 @@ describe("renderSummary", () => {
     expect(summary).toContain(SUMMARY_MARKER);
     expect(summary).toContain("ai-review:sha=" + "a".repeat(40));
     expect(summary).toContain("No blocking issues found");
+  });
+
+  it("does not call a pull request clean while earlier findings are still open", () => {
+    const f = reviewed();
+    const split = splitFindings({ findings: [f], filesByPath, cfg, alreadyPosted: new Set([f.fingerprint]) });
+    const summary = renderSummary({ ...base, split });
+    expect(summary).not.toContain("No blocking issues");
+    expect(summary).toContain("Nothing new in 2 reviewed file(s). 1 finding(s) from an earlier push still apply.");
   });
 
   it("writes the fingerprint ledger so summary-only findings dedupe next push", () => {

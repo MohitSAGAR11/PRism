@@ -1,6 +1,7 @@
 import type OpenAI from "openai";
 import type { GitHubClient, RepoRef } from "../github/client.js";
 import { completeStructured } from "../llm/complete.js";
+import { ModelUnavailableError } from "../llm/errors.js";
 import type { ModelProvider } from "../llm/provider.js";
 import type { LockManager } from "../db/locks.js";
 import { buildLearnSystemPrompt, buildLearnUserPrompt, LearnedRulesSchema, MAX_LEARNED_RULES } from "./learn-prompt.js";
@@ -28,6 +29,11 @@ export type LearnOutcome =
   | { status: "learned"; rules: TeamRule[] }
   | { status: "unchanged"; rules: TeamRule[] }
   | { status: "skipped"; reason: string };
+
+/** The model answered, but with nothing to save. Its message is safe to show. */
+export class NoRulesError extends Error {
+  override readonly name = "NoRulesError";
+}
 
 export interface LearnTarget {
   scope: string;
@@ -109,7 +115,7 @@ export class ConventionLearner {
     const repository = `${target.ref.owner}/${target.ref.repo}`;
     const merged = await listRecentMerged(target.gh, target.ref);
     if (merged.length === 0) {
-      throw new Error(`${repository} has no merged pull requests to learn from yet.`);
+      return { status: "skipped", reason: `${repository} has no merged pull requests to learn from yet` };
     }
 
     const sampled = pullNumbers(merged);
@@ -119,10 +125,13 @@ export class ConventionLearner {
     }
 
     const samples = await buildSamples(target.gh, target.ref, merged);
-    const rules = (await target.extractRules(repository, samples)).slice(0, MAX_LEARNED_RULES);
+    const found = await target.extractRules(repository, samples).catch((err: unknown) => {
+      throw new ModelUnavailableError(err instanceof Error ? err.message : String(err));
+    });
+    const rules = found.slice(0, MAX_LEARNED_RULES);
     if (rules.length === 0) {
       // Keep whatever was learned before: an empty answer is a bad run, not "no conventions".
-      throw new Error(`The model returned no rules for ${repository}; existing rules were kept.`);
+      throw new NoRulesError(`the model returned no rules for ${repository}; existing rules were kept.`);
     }
 
     const saved = await this.deps.store.saveLearned(target.scope, rules, sampled);

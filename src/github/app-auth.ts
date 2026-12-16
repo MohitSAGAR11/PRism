@@ -1,5 +1,6 @@
 import { createAppAuth } from "@octokit/auth-app";
 import { createOctokit, type GitHubClient } from "./client.js";
+import { deliveriesSince, redeliver, type WebhookDelivery } from "./deliveries.js";
 
 /**
  * Everything that needs the GitHub App's identity.
@@ -68,6 +69,16 @@ export class GitHubApp implements GitHubAppApi {
         const { data } = await (await this.appClient()).apps.getAuthenticated();
         if (!data) throw new Error("GitHub returned no App");
         return `${data.html_url}/installations/new`;
+    }
+
+    /** Webhooks GitHub sent this App, and whether each got through. */
+    async deliveriesSince(since: Date): Promise<WebhookDelivery[]> {
+        return deliveriesSince(await this.appClient(), since);
+    }
+
+    /** Have GitHub send one of them again. */
+    async redeliver(id: string): Promise<void> {
+        await redeliver(await this.appClient(), id);
     }
 
     /** A client acting as one installation: what reviews and learning use. */

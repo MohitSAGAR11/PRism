@@ -25,6 +25,7 @@ import { createPublicFetch } from "../util/public-fetch.js";
 import type { AppEnv } from "./env.js";
 import { reviewPullRequest } from "./review-job.js";
 import { ReviewQueue } from "./review-queue.js";
+import { startResendingMissed } from "./redelivery.js";
 import { createDispatcher, mountWebhook } from "./routes.js";
 
 export interface AppMode {
@@ -116,6 +117,7 @@ export async function startAppMode(env: AppEnv, log: Log): Promise<AppMode> {
   });
 
   const stopRefresh = startPublicSourceRefresh(triggers, log);
+  const stopResending = startResendingMissed(github, log);
 
   const installUrl = await github.installUrl().catch((err: unknown) => {
     log({ msg: "warn", detail: `Could not read the App's name from GitHub: ${String(err)}` });
@@ -169,6 +171,7 @@ export async function startAppMode(env: AppEnv, log: Log): Promise<AppMode> {
     },
     async stop() {
       stopRefresh();
+      stopResending();
       await mongo?.client.close();
     },
   };

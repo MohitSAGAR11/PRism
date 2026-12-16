@@ -1,6 +1,7 @@
 import type { GitHubAppApi } from "../github/app-auth.js";
 import type { GitHubClient } from "../github/client.js";
-import type { ConventionLearner, ExtractRules, LearnOutcome } from "./learner.js";
+import { describeFailure } from "../github/failure.js";
+import { NoRulesError, type ConventionLearner, type ExtractRules, type LearnOutcome } from "./learner.js";
 import { installationScope } from "./scopes.js";
 import type { ConventionSource, ConventionStore } from "./types.js";
 
@@ -101,12 +102,17 @@ export class LearningTriggers {
   }
 
   private async learnTargetOutcome(installationId: number, repository: string, maxAgeMs: number): Promise<LearnOutcome> {
-    const outcome = await this.safely(repository, async () => {
+    try {
       const gh = await this.deps.github.installationClient(installationId);
-      return this.learn(installationId, repository, gh, maxAgeMs);
-    });
-    if (!outcome) throw new Error(`Learning failed for ${repository}; see the server log.`);
-    return outcome;
+      const outcome = await this.learn(installationId, repository, gh, maxAgeMs);
+      this.logOutcome(repository, outcome);
+      return outcome;
+    } catch (err) {
+      this.logFailure(repository, err);
+      // Whoever pressed "Learn now" cannot read the server log, so say why here.
+      const reason = err instanceof NoRulesError ? err.message : describeFailure(err);
+      throw new Error(`Learning failed for ${repository}: ${reason}`);
+    }
   }
 
   private async learnSource(installationId: number, source: ConventionSource, maxAgeMs: number): Promise<void> {
@@ -137,17 +143,25 @@ export class LearningTriggers {
   private async safely(repository: string, fn: () => Promise<LearnOutcome>): Promise<LearnOutcome | null> {
     try {
       const outcome = await fn();
-      this.deps.log({
-        msg: "learn.outcome",
-        repository,
-        status: outcome.status,
-        ...(outcome.status === "skipped" ? { reason: outcome.reason } : { rules: outcome.rules.length }),
-      });
+      this.logOutcome(repository, outcome);
       return outcome;
     } catch (err) {
-      this.deps.log({ msg: "learn.failed", repository, error: err instanceof Error ? err.message : String(err) });
+      this.logFailure(repository, err);
       return null;
     }
+  }
+
+  private logOutcome(repository: string, outcome: LearnOutcome): void {
+    this.deps.log({
+      msg: "learn.outcome",
+      repository,
+      status: outcome.status,
+      ...(outcome.status === "skipped" ? { reason: outcome.reason } : { rules: outcome.rules.length }),
+    });
+  }
+
+  private logFailure(repository: string, err: unknown): void {
+    this.deps.log({ msg: "learn.failed", repository, error: err instanceof Error ? err.message : String(err) });
   }
 }
 

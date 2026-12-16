@@ -22,7 +22,7 @@ export function failureBody(headSha: string, reason: string): string {
     "",
     `The review of \`${headSha.slice(0, 7)}\` did not complete: ${reason}`,
     "",
-    "Push a new commit to retry. If this keeps happening, the server log has the details.",
+    "Push a new commit to retry. If this keeps happening, check the API key and models in PRism's settings.",
   ].join("\n");
 }
 

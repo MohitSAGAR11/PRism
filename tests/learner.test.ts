@@ -132,10 +132,11 @@ describe("ConventionLearner", () => {
     expect((await store.getLearned(target.scope)).rules).toHaveLength(1);
   });
 
-  it("fails clearly on a repository with no merged PRs", async () => {
-    const { learner, target, gh } = setup();
+  it("skips a repository with no merged PRs, without calling the model", async () => {
+    const { learner, target, gh, extractRules } = setup();
     gh.pulls = [];
-    await expect(learner.learnNow(target)).rejects.toThrow(/no merged pull requests/);
+    expect(await learner.learnNow(target)).toMatchObject({ status: "skipped", reason: expect.stringMatching(/no merged pull requests/) });
+    expect(extractRules).not.toHaveBeenCalled();
   });
 
   it("does not learn when another instance holds the lock", async () => {

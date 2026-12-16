@@ -17,7 +17,7 @@ const DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric"
 function learningLine(learning: RepoSettings["learning"]): string {
   const { learnedAt, attemptedAt, sampledPulls } = learning;
   if (attemptedAt && (!learnedAt || attemptedAt > learnedAt)) {
-    return `The last learning attempt, on ${DATE.format(new Date(attemptedAt))}, failed.`;
+    return `The last learning attempt, on ${DATE.format(new Date(attemptedAt))}, saved no rules.`;
   }
   if (!learnedAt) return "Not learned yet. Learn now reads the last ten merged pull requests.";
   const n = sampledPulls.length;
@@ -151,7 +151,7 @@ export function RepoSettingsView({ installationId, repo, onApiError }: RepoSetti
     const out = await mutate(() => settingsApi.learn(installationId, repo));
     if (out.status === "learned") return `Saved ${out.rules.length} ${out.rules.length === 1 ? "rule" : "rules"}.`;
     if (out.status === "unchanged") return "No new merged pull requests since the last run. Nothing changed.";
-    return `Skipped: ${out.reason}.`;
+    return `Nothing to do: ${out.reason}.`;
   };
 
   return (

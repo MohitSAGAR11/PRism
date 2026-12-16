@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ConventionLearner, LearnTarget } from "../src/conventions/learner.js";
+import { ModelUnavailableError } from "../src/llm/errors.js";
 import { MemoryConventionStore } from "../src/conventions/memory-store.js";
 import {
   LearningTriggers,
@@ -16,7 +17,7 @@ function setup(outcome: "learned" | "unchanged" | "fail" = "learned", hasKey = t
   const learner = {
     learnIfStale: vi.fn(async (target: LearnTarget, maxAge: number) => {
       calls.push({ scope: target.scope, maxAge });
-      if (outcome === "fail") throw new Error("model down");
+      if (outcome === "fail") throw new ModelUnavailableError("429 secret-account over quota");
       return { status: outcome, rules: [] };
     }),
   };
@@ -68,7 +69,7 @@ describe("LearningTriggers", () => {
     const { triggers, calls } = setup("fail");
     await expect(triggers.onInstalled(1, ["o/a", "o/b"])).resolves.toBeUndefined();
     expect(calls).toHaveLength(2);
-    await expect(triggers.learnNow(1, "o/a")).rejects.toThrow(/Learning failed/);
+    await expect(triggers.learnNow(1, "o/a")).rejects.toThrow("Learning failed for o/a: the model provider is rate limiting this key.");
   });
 
   it("scheduled refresh stops after the run budget; unchanged runs are free", async () => {

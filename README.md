@@ -14,7 +14,7 @@ OpenAI, Groq, Together and any other OpenAI-compatible URL work.
 | **GitHub Action** | running it in your own CI | `prism-reviewer setup` |
 
 <p align="center">
-  <a href="https://mohitsagar11.github.io/videos/prism.mp4">
+  <a href="https://cdn.jsdelivr.net/gh/MohitSAGAR11/PRism@6cc1353fb938faaaafedf7dbde72fcd2849e8e1a/docs/demo.mp4">
     <img src="docs/demo.jpg" alt="PRism: 25-second demo video, click to play" width="760">
   </a>
   <br>

@@ -9,6 +9,8 @@ import type { GitHubClient } from "../../src/github/client.js";
 export interface FakeComment {
   id: number;
   body: string;
+  /** The App that wrote it, as GitHub reports it. */
+  performed_via_github_app?: { id: number };
 }
 
 export interface FakeState {
@@ -16,11 +18,13 @@ export interface FakeState {
   files: Record<number, Array<{ filename: string; status: string; patch?: string }>>;
   comments: FakeComment[];
   repo: { full_name: string; private: boolean } | null;
+  /** What `pulls.get` answers for any pull request. */
+  pull: { state: string; head: { sha: string } };
   calls: string[];
 }
 
 export function fakeState(over: Partial<FakeState> = {}): FakeState {
-  return { pulls: [], files: {}, comments: [], repo: null, calls: [], ...over };
+  return { pulls: [], files: {}, comments: [], repo: null, pull: { state: "open", head: { sha: "abcdef1234" } }, calls: [], ...over };
 }
 
 export function fakeGitHub(state: FakeState): GitHubClient {
@@ -28,6 +32,7 @@ export function fakeGitHub(state: FakeState): GitHubClient {
   const gh = {
     paginate: async (fn: (p: unknown) => Promise<{ data: unknown }>, params: unknown) => (await fn(params)).data,
     pulls: {
+      get: async () => ({ data: state.pull }),
       list: async () => {
         state.calls.push("pulls.list");
         return { data: state.pulls };

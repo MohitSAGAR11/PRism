@@ -80444,7 +80444,7 @@ function rankFindings(findings) {
 
 
 
-const SUMMARY_MARKER = "<!-- ai-review:summary -->";
+const render_SUMMARY_MARKER = "<!-- ai-review:summary -->";
 const render_SHA_PREFIX = "ai-review:sha=";
 const SEVERITY_LABEL = {
     critical: "critical",
@@ -80587,7 +80587,7 @@ function renderSummary(opts) {
     ];
     if (opts.dryRun)
         footer.push("", "_(dry run - nothing was posted)_");
-    footer.push("", SUMMARY_MARKER, "<!-- " + render_SHA_PREFIX + opts.headSha + " -->");
+    footer.push("", render_SUMMARY_MARKER, "<!-- " + render_SHA_PREFIX + opts.headSha + " -->");
     for (const fp of [...new Set(opts.knownFingerprints)].sort()) {
         footer.push(fingerprintMarker(fp));
     }
@@ -80635,7 +80635,7 @@ async function findSummaryComment(gh, ref, pull) {
         per_page: 100,
     });
     for (const c of [...comments].reverse()) {
-        if ((c.body ?? "").includes(SUMMARY_MARKER))
+        if ((c.body ?? "").includes(render_SUMMARY_MARKER))
             return { id: c.id, body: c.body ?? "" };
     }
     return null;
@@ -80643,6 +80643,13 @@ async function findSummaryComment(gh, ref, pull) {
 function lastReviewedSha(summaryBody) {
     const m = new RegExp(SHA_PREFIX + "([0-9a-f]{7,40})").exec(summaryBody);
     return m ? m[1] : null;
+}
+/** Whether this App's own summary already covers a commit. Anyone can paste the marker; only the App can sign it. */
+async function isReviewed(gh, ref, pull, headSha, appId) {
+    const comments = await gh.paginate(gh.issues.listComments, { ...ref, issue_number: pull, per_page: 100 });
+    return comments.some((c) => c.performed_via_github_app?.id === appId &&
+        (c.body ?? "").includes(SUMMARY_MARKER) &&
+        lastReviewedSha(c.body ?? "") === headSha);
 }
 /**
  * Post the review.

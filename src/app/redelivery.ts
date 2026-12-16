@@ -9,8 +9,8 @@ import type { WebhookDelivery } from "../github/deliveries.js";
  * review at all. GitHub does keep a log of what failed, and the missed webhook
  * is what wakes the server, so checking that log after startup finds it.
  *
- * A webhook that did get through is not repeated: GitHub resends with the same
- * id, and the webhook route ignores ids it has already handled.
+ * A resend never reviews twice: the webhook route ignores ids it has handled,
+ * and a review job skips closed pull requests and commits already reviewed.
  */
 
 /** Long enough for an outage, short enough not to review last week's pushes. */

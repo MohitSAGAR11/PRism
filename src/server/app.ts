@@ -23,6 +23,9 @@ export interface AppOptions {
   mountApi?: (app: Hono) => void;
 }
 
+/** Where to go when this server runs the demo without a GitHub App. */
+const SELF_HOST_URL = "https://github.com/MohitSAGAR11/PRism#install";
+
 const MAX_BODY_BYTES = 4 * 1024;
 /** Open SSE streams per IP; each can live as long as a review. */
 const MAX_STREAMS_PER_IP = 3;
@@ -118,6 +121,9 @@ export function createApp(opts: AppOptions): Hono {
       installUrl: opts.installUrl?.() ?? null,
     });
   });
+
+  // The install buttons point here until the page has read /api/config.
+  app.get("/api/install", (c) => c.redirect(opts.installUrl?.() ?? SELF_HOST_URL));
 
   app.post(
     "/api/review",

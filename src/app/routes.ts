@@ -18,6 +18,16 @@ export interface DispatchDeps {
   accounts: Pick<AccountService, "delete">;
 }
 
+/** Delete everything stored for an installation. One failing must not spare the other. */
+async function forget(deps: Pick<DispatchDeps, "accounts" | "store">, installationId: number): Promise<void> {
+  const results = await Promise.allSettled([
+    deps.accounts.delete(installationId),
+    deps.store.deleteInstallation(installationId),
+  ]);
+  const failed = results.find((r) => r.status === "rejected");
+  if (failed) throw failed.reason;
+}
+
 /** Route a classified delivery to the code that handles it. */
 export function createDispatcher(deps: DispatchDeps): (task: WebhookTask) => Promise<void> {
   return async (task) => {
@@ -32,9 +42,7 @@ export function createDispatcher(deps: DispatchDeps): (task: WebhookTask) => Pro
       case "learn-installed":
         return deps.triggers.onInstalled(task.installationId, task.repositories);
       case "uninstalled":
-        // The key first: it is what someone uninstalling most wants gone.
-        await deps.accounts.delete(task.installationId);
-        return deps.store.deleteInstallation(task.installationId);
+        return forget(deps, task.installationId);
       case "ignore":
         return;
     }
@@ -57,6 +65,10 @@ export interface WebhookRouteDeps {
  *   400  signed but not JSON
  *   200  duplicate delivery, or an event this server ignores
  *   202  accepted; work runs in the background
+ *   500  an uninstall whose data could not be deleted
+ *
+ * Uninstalls are the exception to "afterwards": deleting is quick, and only a
+ * failed answer makes GitHub's log, and so redelivery.ts, try it again.
  */
 export function mountWebhook(app: Hono, deps: WebhookRouteDeps): void {
   // GitHub retries and "Redeliver" re-send the same X-GitHub-Delivery id.
@@ -83,13 +95,22 @@ export function mountWebhook(app: Hono, deps: WebhookRouteDeps): void {
 
       const event = c.req.header("x-github-event") ?? "";
       const task = classifyEvent(event, payload);
+      const logFailure = (err: unknown): void =>
+        deps.log({ msg: "webhook.task_failed", kind: task.kind, delivery, error: err instanceof Error ? err.message : String(err) });
+
+      if (task.kind === "uninstalled") {
+        try {
+          await deps.dispatch(task);
+        } catch (err) {
+          logFailure(err);
+          return c.json({ error: "could not delete the stored data" }, 500);
+        }
+      }
       if (delivery) seen.set(delivery, true);
       if (task.kind === "ignore") return c.json({ ignored: task.reason }, 200);
 
       deps.log({ msg: "webhook.accepted", event, kind: task.kind, delivery });
-      void deps.dispatch(task).catch((err: unknown) =>
-        deps.log({ msg: "webhook.task_failed", kind: task.kind, delivery, error: err instanceof Error ? err.message : String(err) }),
-      );
+      if (task.kind !== "uninstalled") void deps.dispatch(task).catch(logFailure);
       return c.json({ accepted: task.kind }, 202);
     },
   );

@@ -15,14 +15,17 @@ async function findFailureComment(gh: GitHubClient, ref: RepoRef, pull: number):
   return mine ? mine.id : null;
 }
 
-export function failureBody(headSha: string, reason: string): string {
+const RETRY_ADVICE =
+  "Push a new commit to retry. If this keeps happening, check the API key and models in PRism's settings.";
+
+export function failureBody(headSha: string, reason: string, advice = RETRY_ADVICE): string {
   return [
     FAILURE_MARKER,
     "## AI code review could not run",
     "",
     `The review of \`${headSha.slice(0, 7)}\` did not complete: ${reason}`,
     "",
-    "Push a new commit to retry. If this keeps happening, check the API key and models in PRism's settings.",
+    advice,
   ].join("\n");
 }
 
@@ -48,8 +51,9 @@ export function reportFailure(
   pull: number,
   headSha: string,
   reason: string,
+  advice?: string,
 ): Promise<void> {
-  return putStatusComment(gh, ref, pull, failureBody(headSha, reason));
+  return putStatusComment(gh, ref, pull, failureBody(headSha, reason, advice));
 }
 
 /** Create the one status comment, or update it in place. */

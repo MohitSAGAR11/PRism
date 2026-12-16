@@ -316,7 +316,8 @@ One Docker service runs the App, the settings page and the demo. Without the
 
 GitHub never retries a webhook, and a free host that is asleep misses the first
 one. So after it starts, and every five minutes, the App asks GitHub to resend
-what failed in the last six hours (`src/app/redelivery.ts`).
+what failed in the last six hours (`src/app/redelivery.ts`). It skips pull requests
+that have closed and commits it has already reviewed; reopen one to review it again.
 
 The server only calls provider addresses that resolve to public IPs over https,
 so a saved URL cannot reach your private network.

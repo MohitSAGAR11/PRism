@@ -31,7 +31,12 @@ export async function superviseApp(
       const mode = await start();
       if (stopped) return await mode.stop();
       const routes = new Hono();
-      mode.mount(routes);
+      try {
+        mode.mount(routes);
+      } catch (err) {
+        await mode.stop(); // or the retry would leave a second set of timers running
+        throw err;
+      }
       running = { mode, routes };
     } catch (err) {
       log({

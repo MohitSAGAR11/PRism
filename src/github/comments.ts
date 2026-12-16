@@ -68,6 +68,23 @@ export function lastReviewedSha(summaryBody: string): string | null {
   return m ? m[1]! : null;
 }
 
+/** Whether this App's own summary already covers a commit. Anyone can paste the marker; only the App can sign it. */
+export async function isReviewed(
+  gh: GitHubClient,
+  ref: RepoRef,
+  pull: number,
+  headSha: string,
+  appId: number,
+): Promise<boolean> {
+  const comments = await gh.paginate(gh.issues.listComments, { ...ref, issue_number: pull, per_page: 100 });
+  return comments.some(
+    (c) =>
+      c.performed_via_github_app?.id === appId &&
+      (c.body ?? "").includes(SUMMARY_MARKER) &&
+      lastReviewedSha(c.body ?? "") === headSha,
+  );
+}
+
 export interface PostResult {
   inlinePosted: number;
   degraded: boolean;

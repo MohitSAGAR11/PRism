@@ -575,6 +575,13 @@ describe("GET endpoints", () => {
     expect(cfg).not.toContain("sk-or-v1-server");
   });
 
+  it("sends an early click on Install somewhere useful", async () => {
+    const { app } = setup();
+    const res = await app.request("/api/install");
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toMatch(/PRism#install$/);
+  });
+
   it("returns JSON 404 for unknown API routes", async () => {
     const { app } = setup();
     const res = await app.request("/api/nope");

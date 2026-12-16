@@ -50,7 +50,15 @@ const InstallationReposEvent = z.object({
 
 /** What a delivery asks the server to do. */
 export type WebhookTask =
-  | { kind: "review"; installationId: number; repository: string; pull: number; headSha: string }
+  | {
+      kind: "review";
+      installationId: number;
+      repository: string;
+      pull: number;
+      headSha: string;
+      /** Review even if this commit already was: reopening is how people ask for that. */
+      again?: true;
+    }
   | { kind: "learn-merged"; installationId: number; repository: string }
   | { kind: "learn-installed"; installationId: number; repositories: string[] }
   | { kind: "uninstalled"; installationId: number }
@@ -82,6 +90,7 @@ export function classifyEvent(event: string, payload: unknown): WebhookTask {
         repository: repository.full_name,
         pull: pr.number,
         headSha: pr.head.sha,
+        ...(action === "reopened" ? { again: true as const } : {}),
       };
     }
     case "installation": {

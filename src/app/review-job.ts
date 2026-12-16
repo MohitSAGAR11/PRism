@@ -1,6 +1,8 @@
 import type OpenAI from "openai";
 import type { AccountService } from "../account/service.js";
 import type { GitHubAppApi } from "../github/app-auth.js";
+import type { GitHubClient, RepoRef } from "../github/client.js";
+import { isReviewed } from "../github/comments.js";
 import { clearFailure, describeFailure, putStatusComment, reportFailure, setupBody } from "../github/failure.js";
 import type { ModelProvider } from "../llm/provider.js";
 import type { RunOptions, RunResult } from "../review/run.js";
@@ -19,6 +21,8 @@ export interface ReviewJobDeps {
   accounts: Pick<AccountService, "models">;
   /** Reviews per installation per day. */
   dailyLimit: SlidingWindowLimiter;
+  /** Tells the App's own summary comment from a look-alike. */
+  appId: number;
   /** For the setup link when an installation has no key. */
   publicUrl?: string;
   /** Client bound to the job's signal. */
@@ -29,6 +33,17 @@ export interface ReviewJobDeps {
   /** Hard stop for one review. */
   timeoutMs: number;
   log: (entry: Record<string, unknown>) => void;
+}
+
+/**
+ * A webhook can arrive hours late (see redelivery.ts), so what it describes may
+ * be over: the pull request closed, or a later push already reviewed.
+ */
+async function reasonToSkip(gh: GitHubClient, ref: RepoRef, task: ReviewTask, appId: number): Promise<string | null> {
+  const { data } = await gh.pulls.get({ ...ref, pull_number: task.pull });
+  if (data.state !== "open") return "closed";
+  if (!task.again && (await isReviewed(gh, ref, task.pull, data.head.sha, appId))) return "already reviewed";
+  return null;
 }
 
 /**
@@ -46,6 +61,11 @@ export async function reviewPullRequest(deps: ReviewJobDeps, task: ReviewTask, q
   const gh = await deps.github.installationClient(task.installationId, { fetch: boundFetch(signal) });
 
   try {
+    const skip = await reasonToSkip(gh, ref, task, deps.appId);
+    if (skip) {
+      deps.log({ msg: "review.skipped", repo: task.repository, pull: task.pull, reason: skip });
+      return;
+    }
     const account = await deps.accounts.models(task.installationId);
     if (!account) {
       await putStatusComment(gh, ref, task.pull, setupBody(task.installationId, deps.publicUrl));
@@ -54,7 +74,7 @@ export async function reviewPullRequest(deps: ReviewJobDeps, task: ReviewTask, q
     }
     if (!deps.dailyLimit.take(String(task.installationId)).ok) {
       const reason = `this account reached its limit of ${deps.dailyLimit.limit} reviews in 24 hours.`;
-      await reportFailure(gh, ref, task.pull, task.headSha, reason);
+      await reportFailure(gh, ref, task.pull, task.headSha, reason, "A commit pushed after that gets a review.");
       deps.log({ msg: "review.daily_limit", repo: task.repository, pull: task.pull });
       return;
     }

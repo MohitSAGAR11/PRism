@@ -49,6 +49,15 @@ describe("superviseApp", () => {
     expect(supervisor.installUrl()).not.toBeNull();
   });
 
+  it("stops an App whose routes could not be mounted before starting another", async () => {
+    const broken: AppMode = { ...mode(), mount: () => { throw new Error("bad route"); } };
+    const start = vi.fn<() => Promise<AppMode>>().mockResolvedValueOnce(broken).mockResolvedValue(mode());
+    const { app } = await serverWith(start);
+    expect(broken.stop).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect((await hook(app)).status).toBe(202);
+  });
+
   it("stops retrying once the server shuts down", async () => {
     const start = vi.fn<() => Promise<AppMode>>().mockRejectedValue(new Error("down"));
     const { supervisor } = await serverWith(start);

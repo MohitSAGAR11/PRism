@@ -37,7 +37,7 @@ function prEvent(action: string, pr: Record<string, unknown> = {}) {
 }
 
 describe("classifyEvent", () => {
-  it.each(["opened", "synchronize", "reopened", "ready_for_review"])("reviews on %s", (action) => {
+  it.each(["opened", "synchronize", "ready_for_review"])("reviews on %s", (action) => {
     expect(classifyEvent("pull_request", prEvent(action))).toEqual({
       kind: "review",
       installationId: 7,
@@ -45,6 +45,10 @@ describe("classifyEvent", () => {
       pull: 12,
       headSha: "abc123",
     });
+  });
+
+  it("reviews a reopened pull request even if nothing changed", () => {
+    expect(classifyEvent("pull_request", prEvent("reopened"))).toMatchObject({ kind: "review", again: true });
   });
 
   it("skips drafts and unrelated actions", () => {

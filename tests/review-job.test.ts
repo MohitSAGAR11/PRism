@@ -6,10 +6,13 @@ import { installationScope } from "../src/conventions/scopes.js";
 import { SlidingWindowLimiter } from "../src/server/limits.js";
 import { ModelUnavailableError } from "../src/llm/errors.js";
 import { describeFailure, FAILURE_MARKER, failureBody, reportFailure } from "../src/github/failure.js";
+import { SHA_PREFIX, SUMMARY_MARKER } from "../src/review/render.js";
 import type { RunOptions, RunResult } from "../src/review/run.js";
 import { FakeGitHubApp, fakeGitHub, fakeState } from "./helpers/fake-github.js";
 
 const TASK: ReviewTask = { kind: "review", installationId: 1, repository: "o/app", pull: 7, headSha: "abcdef1234" };
+
+const APP_ID = 99;
 
 const RESULT = {
   split: { inline: [], summaryOnly: [], belowBar: [], duplicates: [] },
@@ -34,6 +37,7 @@ function deps(over: Partial<ReviewJobDeps> = {}) {
     publicUrl: "https://prism.test",
     createModelClient: () => ({}) as OpenAI,
     runReview,
+    appId: APP_ID,
     maxTeamRules: 40,
     timeoutMs: 60_000,
     log: () => {},
@@ -78,6 +82,54 @@ describe("reviewPullRequest", () => {
     await reviewPullRequest(all, TASK, new AbortController().signal);
     expect(runReview).toHaveBeenCalledTimes(1);
     expect(gh.comments[0]?.body).toContain("limit of 1 reviews");
+    expect(gh.comments[0]?.body).not.toMatch(/API key/);
+  });
+
+  it("skips a pull request that was closed before its webhook got through", async () => {
+    const { all, gh, runReview } = deps();
+    gh.pull = { ...gh.pull, state: "closed" };
+    await reviewPullRequest(all, TASK, new AbortController().signal);
+    expect(runReview).not.toHaveBeenCalled();
+    expect(gh.comments).toEqual([]);
+  });
+
+  describe("when the summary already covers the current commit", () => {
+    const summary = (appId: number) => ({
+      id: 5,
+      body: `x\n${SUMMARY_MARKER}\n<!-- ${SHA_PREFIX}${TASK.headSha} -->`,
+      performed_via_github_app: { id: appId },
+    });
+
+    it("does not review it again, or spend one of the day's reviews", async () => {
+      const take = vi.fn(() => ({ ok: true }));
+      const { all, gh, runReview } = deps({ dailyLimit: { take, limit: 10 } as unknown as SlidingWindowLimiter });
+      gh.comments.push(summary(APP_ID));
+      await reviewPullRequest(all, TASK, new AbortController().signal);
+      expect(runReview).not.toHaveBeenCalled();
+      expect(take).not.toHaveBeenCalled();
+    });
+
+    it("reviews it again when the pull request is reopened", async () => {
+      const { all, gh, runReview } = deps();
+      gh.comments.push(summary(APP_ID));
+      await reviewPullRequest(all, { ...TASK, again: true }, new AbortController().signal);
+      expect(runReview).toHaveBeenCalledTimes(1);
+    });
+
+    it("ignores a look-alike comment someone else wrote", async () => {
+      const { all, gh, runReview } = deps();
+      gh.comments.push(summary(APP_ID + 1), { id: 6, body: summary(0).body });
+      await reviewPullRequest(all, TASK, new AbortController().signal);
+      expect(runReview).toHaveBeenCalledTimes(1);
+    });
+
+    it("reviews a newer commit", async () => {
+      const { all, gh, runReview } = deps();
+      gh.comments.push(summary(APP_ID));
+      gh.pull = { state: "open", head: { sha: "fedcba9876" } };
+      await reviewPullRequest(all, TASK, new AbortController().signal);
+      expect(runReview).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("clears an earlier failure comment after a successful review", async () => {

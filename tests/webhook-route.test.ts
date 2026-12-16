@@ -69,6 +69,32 @@ describe("POST /api/github/webhook", () => {
   });
 });
 
+describe("uninstalling", () => {
+  const uninstalled = { action: "deleted", installation: { id: 1 } };
+
+  it("answers 500 when the data could not be deleted, so GitHub's resend tries again", async () => {
+    const { app, dispatch } = setup();
+    dispatch.mockRejectedValueOnce(new Error("database is down"));
+    expect((await post(app, "installation", uninstalled, { delivery: "gone" })).status).toBe(500);
+    expect((await post(app, "installation", uninstalled, { delivery: "gone" })).status).toBe(202);
+    expect(dispatch).toHaveBeenCalledTimes(2);
+  });
+
+  it("deletes the rules even when deleting the key fails, and still reports it", async () => {
+    const store = new MemoryConventionStore();
+    const deleteInstallation = vi.spyOn(store, "deleteInstallation");
+    const dispatch = createDispatcher({
+      queue: new ReviewQueue(1),
+      review: async () => {},
+      triggers: {} as LearningTriggers,
+      store,
+      accounts: { delete: () => Promise.reject(new Error("database is down")) },
+    });
+    await expect(dispatch({ kind: "uninstalled", installationId: 1 })).rejects.toThrow("database is down");
+    expect(deleteInstallation).toHaveBeenCalledWith(1);
+  });
+});
+
 describe("createDispatcher", () => {
   it("routes each task kind to its handler", async () => {
     const triggers = { onMerged: vi.fn(async () => {}), onInstalled: vi.fn(async () => {}) };

@@ -36,6 +36,7 @@ export interface AppMode {
   stop(): Promise<void>;
 }
 
+const INSTALL_URL_RETRY_MS = 60_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 type Log = (entry: Record<string, unknown>) => void;
@@ -104,6 +105,7 @@ export async function startAppMode(env: AppEnv, log: Log): Promise<AppMode> {
           store,
           accounts,
           dailyLimit,
+          appId: Number(env.appId),
           ...(env.publicUrl ? { publicUrl: env.publicUrl } : {}),
           createModelClient: (provider, s) => createClient(provider, { fetch: boundFetch(s, provider.fetch), maxRetries: 2 }),
           runReview: run,
@@ -119,10 +121,19 @@ export async function startAppMode(env: AppEnv, log: Log): Promise<AppMode> {
   const stopRefresh = startPublicSourceRefresh(triggers, log);
   const stopResending = startResendingMissed(github, log);
 
-  const installUrl = await github.installUrl().catch((err: unknown) => {
-    log({ msg: "warn", detail: `Could not read the App's name from GitHub: ${String(err)}` });
-    return null;
-  });
+  // Without it the site cannot offer the install, so keep asking until GitHub answers.
+  let installUrl: string | null = null;
+  let installUrlRetry: NodeJS.Timeout | undefined;
+  const readInstallUrl = async (): Promise<void> => {
+    try {
+      installUrl = await github.installUrl();
+    } catch (err) {
+      log({ msg: "warn", detail: `Could not read the App's name from GitHub: ${String(err)}` });
+      installUrlRetry = setTimeout(() => void readInstallUrl(), INSTALL_URL_RETRY_MS);
+      installUrlRetry.unref();
+    }
+  };
+  await readInstallUrl();
 
   log({
     msg: "app.ready",
@@ -133,8 +144,11 @@ export async function startAppMode(env: AppEnv, log: Log): Promise<AppMode> {
   });
 
   return {
-    installUrl,
+    get installUrl() {
+      return installUrl;
+    },
     mount(app) {
+
       mountWebhook(app, { secret: env.webhookSecret, dispatch, log });
 
       app.get("/api/app/health", (c) =>
@@ -172,6 +186,7 @@ export async function startAppMode(env: AppEnv, log: Log): Promise<AppMode> {
     async stop() {
       stopRefresh();
       stopResending();
+      clearTimeout(installUrlRetry);
       await mongo?.client.close();
     },
   };

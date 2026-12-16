@@ -18,7 +18,7 @@ export interface AppOptions {
   /** Mounted after the API routes, e.g. static file serving. */
   mountStatic?: (app: Hono) => void;
   /** Where to install the GitHub App, when this server runs one. */
-  installUrl?: string | null;
+  installUrl?: () => string | null;
   /** Extra API routes (GitHub App mode), mounted before the /api 404 catch-all. */
   mountApi?: (app: Hono) => void;
 }
@@ -115,7 +115,7 @@ export function createApp(opts: AppOptions): Hono {
       model: s.model,
       verifyModel: s.verifyModel,
       samples: opts.samples(),
-      installUrl: opts.installUrl ?? null,
+      installUrl: opts.installUrl?.() ?? null,
     });
   });
 

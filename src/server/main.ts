@@ -8,14 +8,13 @@
  *
  * See README "Web demo" for the full list.
  */
-import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { serve } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
-import { serveStatic } from "@hono/node-server/serve-static";
-import type { Context, Hono } from "hono";
-import { startAppMode, type AppMode } from "../app/bootstrap.js";
+import type { Context } from "hono";
+import { startAppMode } from "../app/bootstrap.js";
 import { loadAppEnv } from "../app/env.js";
+import { superviseApp } from "../app/supervisor.js";
 import type { Config } from "../config.js";
 import { createOctokit } from "../github/client.js";
 import { createClient } from "../llm/client.js";
@@ -28,6 +27,7 @@ import { resolveClientIp } from "./ip.js";
 import { makeReadOnly } from "./result.js";
 import { loadSampleResults, sampleRef, SAMPLES } from "./samples.js";
 import { ReviewService, type ServerSettings } from "./service.js";
+import { mountWeb } from "./static.js";
 
 function log(entry: Record<string, unknown>): void {
   process.stdout.write(JSON.stringify({ t: new Date().toISOString(), ...entry }) + "\n");
@@ -64,26 +64,6 @@ function clientIpResolver(trustProxy: boolean): (c: Context) => string {
   };
 }
 
-function mountWeb(webRoot: string): (app: Hono) => void {
-  return (app) => {
-    const indexPath = resolve(webRoot, "index.html");
-    if (!existsSync(indexPath)) {
-      log({ msg: "web.missing", webRoot, hint: "run `npm run build:web`" });
-      return;
-    }
-    const indexHtml = readFileSync(indexPath, "utf8");
-    app.use("/assets/*", async (c, next) => {
-      await next();
-      if (c.res.status === 200) c.header("Cache-Control", "public, max-age=31536000, immutable");
-    });
-    app.use("/*", serveStatic({ root: webRoot }));
-    app.get("*", (c) => {
-      c.header("Cache-Control", "no-cache");
-      return c.html(indexHtml);
-    });
-  };
-}
-
 async function main(): Promise<void> {
   loadEnvFile();
 
@@ -117,6 +97,7 @@ async function main(): Promise<void> {
     log,
   });
 
+  const webRoot = resolve(strEnv("WEB_DIST", "web/dist"));
   const samplesDir = resolve(strEnv("SAMPLES_DIR", "samples"));
   const seeded = loadSampleResults(samplesDir, (m) => log({ msg: "samples.warn", detail: m }));
   const seededRefs = new Set<string>();
@@ -125,10 +106,10 @@ async function main(): Promise<void> {
     seededRefs.add(key.slice(0, key.lastIndexOf("@")));
   }
 
-  // GitHub App mode: on when GITHUB_APP_ID is set. Connects to MongoDB before
-  // listening, so a bad connection string fails the deploy, not a webhook.
+  // GitHub App mode: on when GITHUB_APP_ID is set. Missing or malformed
+  // settings still fail the deploy; an unreachable database does not.
   const appEnv = loadAppEnv();
-  const appMode: AppMode | null = appEnv ? await startAppMode(appEnv, log) : null;
+  const appMode = appEnv ? await superviseApp(() => startAppMode(appEnv, log), log) : null;
 
   const app = createApp({
     service,
@@ -136,8 +117,8 @@ async function main(): Promise<void> {
     requestsPerMinute: intEnv("REQUESTS_PER_IP_PER_MINUTE", 10, 1),
     samples: () =>
       SAMPLES.map((s) => ({ ...s, cached: seededRefs.has(sampleRef(s.url) ?? "") })),
-    mountStatic: mountWeb(resolve(strEnv("WEB_DIST", "web/dist"))),
-    ...(appMode ? { installUrl: appMode.installUrl, mountApi: (a: Hono) => appMode.mount(a) } : {}),
+    mountStatic: mountWeb(webRoot, () => log({ msg: "web.missing", webRoot, hint: "run `npm run build:web`" })),
+    ...(appMode ? { installUrl: () => appMode.installUrl(), mountApi: (a) => appMode.mount(a) } : {}),
   });
 
   const server = serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }, (info) => {

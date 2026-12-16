@@ -63,15 +63,20 @@ export async function ensureIndexes(db: Db): Promise<void> {
 }
 
 /**
- * Connect, prove the server answers, create indexes. Called before the HTTP
- * server listens, so a wrong MONGODB_URL fails the deploy instead of the first
- * webhook.
+ * Connect, prove the server answers, create indexes. A failure is final for this
+ * attempt; see app/supervisor.ts for the retry.
  */
 export async function connectMongo(url: string, dbName: string): Promise<MongoHandle> {
   const client = new MongoClient(url, { serverSelectionTimeoutMS: 10_000 });
-  await client.connect();
-  const db = client.db(dbName);
-  await db.command({ ping: 1 });
-  await ensureIndexes(db);
-  return { client, db };
+  try {
+    await client.connect();
+    const db = client.db(dbName);
+    await db.command({ ping: 1 });
+    await ensureIndexes(db);
+    return { client, db };
+  } catch (err) {
+    // The caller tries again with a new client; do not leave this one dialling.
+    await client.close().catch(() => undefined);
+    throw err;
+  }
 }

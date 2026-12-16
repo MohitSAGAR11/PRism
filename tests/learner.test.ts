@@ -81,8 +81,8 @@ function setup(extract: ExtractRules = async () => [
   });
   const store = new MemoryConventionStore();
   const extractRules = vi.fn(extract);
-  const learner = new ConventionLearner({ store, locks: new MemoryLocks(), extractRules });
-  const target = { scope: "installation:1:o/r", ref: { owner: "o", repo: "r" }, gh: fakeGitHub(gh) };
+  const learner = new ConventionLearner({ store, locks: new MemoryLocks() });
+  const target = { scope: "installation:1:o/r", ref: { owner: "o", repo: "r" }, gh: fakeGitHub(gh), extractRules };
   return { gh, store, extractRules, learner, target };
 }
 
@@ -126,9 +126,9 @@ describe("ConventionLearner", () => {
     const { learner, target, store, gh } = setup();
     await learner.learnNow(target);
     const empty = setup(async () => []);
-    const learner2 = new ConventionLearner({ store, locks: new MemoryLocks(), extractRules: empty.extractRules });
+    const learner2 = new ConventionLearner({ store, locks: new MemoryLocks() });
     gh.pulls.unshift({ number: 9, title: "New", merged_at: "2026-02-01" });
-    await expect(learner2.learnNow(target)).rejects.toThrow(/no rules/);
+    await expect(learner2.learnNow({ ...target, extractRules: empty.extractRules })).rejects.toThrow(/no rules/);
     expect((await store.getLearned(target.scope)).rules).toHaveLength(1);
   });
 
@@ -139,10 +139,10 @@ describe("ConventionLearner", () => {
   });
 
   it("does not learn when another instance holds the lock", async () => {
-    const { store, extractRules, target } = setup();
+    const { store, target } = setup();
     const locks = new MemoryLocks();
     await locks.acquire(`learning:${target.scope}`, 60_000);
-    const learner = new ConventionLearner({ store, locks, extractRules });
+    const learner = new ConventionLearner({ store, locks });
     expect(await learner.learnIfStale(target, 0)).toEqual({ status: "skipped", reason: "another instance is learning it" });
   });
 

@@ -1,0 +1,830 @@
+/* /setup: API key, models and team rules. Operate mode: the same vault, quieter, built for
+   scanning a list of rules and changing one at a time. */
+
+.dash {
+  min-height: calc(100vh - 64px - 120px);
+}
+
+.dash-loading {
+  display: grid;
+  place-items: center;
+  min-height: 320px;
+}
+
+/* ---- Signed out ---- */
+
+.gate {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: calc(100vh - 64px - 120px);
+  overflow: clip;
+}
+
+.gate-glow {
+  position: absolute;
+  inset: 34% 0 0;
+  pointer-events: none;
+  mask-image: linear-gradient(to bottom, transparent, #000 55%, #000 68%, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 55%, #000 68%, transparent);
+}
+
+.gate-copy {
+  position: relative;
+  max-width: 640px;
+  padding: 80px var(--gutter) 120px;
+  text-align: center;
+}
+
+.gate-title {
+  color: var(--white);
+  font-size: var(--text-heading);
+  line-height: 1.08;
+  text-wrap: balance;
+}
+
+.gate-lede {
+  max-width: 52ch;
+  margin: 22px auto 0;
+  color: var(--mist);
+  line-height: 1.6;
+}
+
+.gate-cta {
+  margin-top: 34px;
+  min-height: 46px;
+  padding-inline: 24px;
+}
+
+.gate-fine {
+  max-width: 46ch;
+  margin: 18px auto 0;
+  color: var(--steel);
+  font-size: 13px;
+}
+
+.gate .notice {
+  display: inline-block;
+}
+
+/* ---- Signed in ---- */
+
+.dash-grid {
+  display: grid;
+  grid-template-columns: 264px minmax(0, 1fr);
+  align-items: start;
+  gap: 56px;
+  padding-top: 48px;
+}
+
+.picker {
+  position: sticky;
+  top: 88px;
+  display: grid;
+  gap: 18px;
+  max-height: calc(100vh - 112px);
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.picker-account {
+  display: grid;
+  gap: 2px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--graphite);
+}
+
+.picker-account-name {
+  color: var(--white);
+  font-family: var(--serif);
+  font-size: 1.5rem;
+  letter-spacing: 0.01em;
+}
+
+.picker-account-kind {
+  color: var(--steel);
+  font-size: 12.5px;
+}
+
+.field-compact {
+  min-height: 38px;
+  padding: 8px 16px;
+  font-size: 14px;
+}
+
+.picker-list {
+  display: grid;
+  gap: 2px;
+}
+
+.picker-repo {
+  /* Anchors the visually hidden "private" label, so it stays inside the
+     horizontal scroller on narrow screens instead of widening the page. */
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--mist);
+  font-size: 14px;
+  text-align: left;
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease;
+}
+
+.picker-repo:hover {
+  background: var(--carbon);
+  color: var(--white);
+}
+
+.picker-repo[aria-current] {
+  border-color: var(--graphite);
+  background: var(--carbon);
+  color: var(--white);
+}
+
+.picker-repo-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker-owner {
+  color: var(--steel);
+}
+
+.picker-private {
+  flex: none;
+  color: var(--steel);
+}
+
+.picker-none {
+  padding: 8px 12px;
+  color: var(--steel);
+  font-size: 13px;
+}
+
+/* The account-wide entry, set apart from the repositories under it. */
+.picker-models {
+  padding-block: 11px;
+  border-color: var(--graphite);
+  color: var(--silver);
+}
+
+.picker-needed {
+  flex: none;
+  color: var(--copper);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.dash-main {
+  min-width: 0;
+}
+
+.dash-missing,
+.model-locked {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin: 0 0 32px;
+  padding: 16px 18px;
+}
+
+.model-locked {
+  margin-top: 40px;
+}
+
+.dash-missing p,
+.model-locked p {
+  max-width: 64ch;
+}
+
+.dash-missing .btn,
+.model-locked .btn {
+  flex: none;
+}
+
+/* ---- API key and models ---- */
+
+.model-lede {
+  max-width: 62ch;
+  margin-top: 18px;
+  color: var(--mist);
+  line-height: 1.6;
+}
+
+/* What is in force now: term and value on a hairline. */
+.ledger {
+  margin-top: 36px;
+  border-top: 1px solid var(--graphite);
+}
+
+.ledger > div {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 20px;
+  padding: 13px 2px;
+  border-bottom: 1px solid var(--graphite);
+  font-size: 14.5px;
+}
+
+.ledger dt {
+  color: var(--fog);
+}
+
+.ledger dd {
+  color: var(--bone);
+  overflow-wrap: anywhere;
+}
+
+.ledger dd.mono {
+  font-size: 13.5px;
+}
+
+.model-form {
+  display: grid;
+  gap: 28px;
+}
+
+.model-form .notice {
+  margin-top: -8px;
+}
+
+.model-form-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 28px 20px;
+}
+
+.providers {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.providers legend {
+  padding: 0;
+}
+
+.provider-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.provider {
+  position: relative;
+  cursor: pointer;
+}
+
+.provider input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.provider span {
+  display: block;
+  padding: 10px 18px;
+  border: 1px solid var(--slate);
+  border-radius: var(--pill);
+  color: var(--mist);
+  font-size: 14px;
+  line-height: 1.3;
+  transition:
+    border-color var(--fast) ease,
+    background-color var(--fast) ease,
+    color var(--fast) ease;
+}
+
+.provider:hover span {
+  border-color: var(--smoke);
+  color: var(--white);
+}
+
+.provider input:checked + span {
+  border-color: var(--copper);
+  background: var(--copper-soft);
+  color: var(--white);
+}
+
+.provider input:focus-visible + span {
+  outline: 2px solid var(--copper);
+  outline-offset: 3px;
+}
+
+.model-field {
+  position: relative;
+}
+
+.model-input {
+  font-size: 13.5px;
+}
+
+/* Opens over the form, right under its field. */
+.model-list {
+  position: absolute;
+  z-index: 5;
+  top: 78px;
+  left: 0;
+  right: 0;
+  max-height: 296px;
+  padding: 6px;
+  border: 1px solid var(--smoke);
+  border-radius: var(--radius-card);
+  background: var(--carbon);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.model-option {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 9px 12px;
+  border-radius: 6px;
+  color: var(--silver);
+  cursor: pointer;
+}
+
+.model-option:hover,
+.model-option[data-active] {
+  background: var(--slate);
+  color: var(--white);
+}
+
+.model-option[data-current] {
+  color: var(--copper);
+}
+
+.model-option-id {
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.model-option-context {
+  flex: none;
+  color: var(--fog);
+  font-size: 12px;
+}
+
+.model-form-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+}
+
+.model-form-foot .btn {
+  min-height: 44px;
+  padding-inline: 24px;
+}
+
+.model-form-status {
+  flex: 1 1 260px;
+  color: var(--fog);
+  font-size: 13.5px;
+}
+
+.btn-danger[data-confirming] {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+.dash-empty {
+  padding-top: 24px;
+}
+
+.dash-empty h1 {
+  color: var(--white);
+  font-size: var(--text-heading-sm);
+  line-height: 1.15;
+}
+
+.dash-empty p {
+  max-width: 56ch;
+  margin-top: 14px;
+  color: var(--mist);
+}
+
+.dash-empty-action {
+  margin-top: 28px;
+}
+
+/* ---- One repository ---- */
+
+.repo-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 32px;
+  padding-bottom: 36px;
+  border-bottom: 1px solid var(--graphite);
+}
+
+.repo-title {
+  color: var(--white);
+  font-size: var(--text-heading);
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+
+.repo-owner {
+  color: var(--steel);
+}
+
+.repo-sub {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  max-width: 62ch;
+  margin-top: 18px;
+  color: var(--mist);
+}
+
+.repo-count {
+  color: var(--copper);
+  font-size: 2.25rem;
+  line-height: 1;
+}
+
+.learn {
+  display: grid;
+  justify-items: end;
+  gap: 12px;
+  flex: none;
+  min-width: 220px;
+  padding-top: 6px;
+}
+
+.learn-status {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+  text-align: right;
+}
+
+.learn-msg {
+  max-width: 34ch;
+  color: var(--mist);
+  font-size: 13px;
+}
+
+.learn-msg-bad {
+  color: #f0b3a7;
+}
+
+.dash-section {
+  padding-top: 56px;
+}
+
+.dash-section-head {
+  margin-bottom: 24px;
+}
+
+.dash-section-title {
+  color: var(--white);
+  font-size: var(--text-title);
+  line-height: 1.15;
+}
+
+.dash-section-lede {
+  max-width: 64ch;
+  margin-top: 8px;
+  color: var(--fog);
+  font-size: 14.5px;
+}
+
+.empty-line {
+  padding: 18px 0;
+  border-top: 1px solid var(--graphite);
+  border-bottom: 1px solid var(--graphite);
+  color: var(--steel);
+  font-size: 14px;
+}
+
+/* Rule rows: data-table rows on hairlines, never cards. */
+.rules {
+  border-top: 1px solid var(--graphite);
+}
+
+.rule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 24px;
+  padding: 18px 2px;
+  border-bottom: 1px solid var(--graphite);
+}
+
+.rule-body {
+  max-width: 72ch;
+  color: var(--bone);
+  font-size: 15px;
+  line-height: 1.5;
+  transition: color var(--med) ease;
+}
+
+.rule-why {
+  max-width: 72ch;
+  margin-top: 4px;
+  color: var(--fog);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.rule-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin-top: 10px;
+}
+
+.rule-cat {
+  color: var(--copper);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.rule-state {
+  color: var(--steel);
+  font-size: 12px;
+}
+
+.rule[data-off] .rule-body {
+  color: var(--steel);
+}
+
+.rule[data-off] .rule-cat {
+  color: var(--ash);
+}
+
+.rule-error {
+  margin-top: 8px;
+  color: #f0b3a7;
+  font-size: 13px;
+}
+
+.rule-controls {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-top: 2px;
+}
+
+/* Delete is quiet until asked for: a text action, red only on intent. */
+.rule-delete {
+  min-height: 32px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--steel);
+  font-size: 13px;
+  font-weight: 500;
+  transition: color var(--fast) ease;
+}
+
+.rule-delete:hover,
+.rule-delete[data-confirming] {
+  color: var(--bad);
+}
+
+.rule-delete:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+/* Add-rule form: a composed panel above the list. */
+.rule-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 16px;
+  margin-bottom: 24px;
+  padding: 22px;
+  border: 1px solid var(--graphite);
+  border-radius: var(--radius-card);
+  background: var(--onyx);
+}
+
+.rule-form-wide {
+  grid-column: 1 / -1;
+}
+
+.rule-form-submit {
+  display: grid;
+  gap: 4px;
+}
+
+.rule-form-submit .btn {
+  min-height: 44px;
+}
+
+/* Sources */
+.sources-add {
+  max-width: 560px;
+}
+
+.url-unit-compact {
+  padding: 4px;
+}
+
+.url-unit-compact .url-input {
+  min-height: 36px;
+  font-size: 14px;
+}
+
+.url-submit-ghost {
+  border-color: var(--steel);
+}
+
+.source-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.source-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 14px;
+  border: 1px solid var(--slate);
+  border-radius: var(--pill);
+  color: var(--silver);
+  font-size: 13px;
+}
+
+.source-pill[data-missing] {
+  border-color: var(--bad);
+  color: #f0b3a7;
+}
+
+.source-remove {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--steel);
+}
+
+.source-remove:hover {
+  background: var(--graphite);
+  color: var(--white);
+}
+
+.sources-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 22px;
+}
+
+.source-rules {
+  margin-top: 28px;
+  border-top: 1px solid var(--graphite);
+}
+
+.source-group {
+  border-bottom: 1px solid var(--graphite);
+}
+
+.source-group summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 2px;
+  color: var(--silver);
+  font-size: 14px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.source-group summary::-webkit-details-marker {
+  display: none;
+}
+
+.source-group summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid var(--steel);
+  border-bottom: 1.5px solid var(--steel);
+  transform: rotate(-45deg);
+  transition: transform var(--med) var(--ease-out);
+}
+
+.source-group[open] summary::before {
+  transform: rotate(45deg);
+}
+
+.source-group summary:hover {
+  color: var(--white);
+}
+
+.source-group summary .mono {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-count {
+  flex: none;
+  white-space: nowrap;
+  margin-left: auto;
+  color: var(--steel);
+  font-size: 13px;
+}
+
+.source-group .rules,
+.source-group .empty-line {
+  margin-left: 18px;
+  border-top: 0;
+}
+
+.source-group .rule:last-child {
+  border-bottom: 0;
+}
+
+@media (max-width: 900px) {
+  .dash-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+    padding-top: 28px;
+  }
+  .picker {
+    position: static;
+    max-height: none;
+  }
+  .picker-list {
+    position: relative;
+    grid-auto-flow: column;
+    grid-auto-columns: max-content;
+    overflow-x: auto;
+    padding-bottom: 6px;
+  }
+  .repo-head {
+    flex-direction: column;
+  }
+  .learn,
+  .learn-status {
+    justify-items: start;
+    text-align: left;
+  }
+  .rule-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .dash-missing,
+  .model-locked {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .model-form-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ledger > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  /* The compact field stays one row: it is a short input, not the hero unit. */
+  .url-unit.url-unit-compact {
+    flex-direction: row;
+    align-items: center;
+    padding: 4px;
+    border-radius: var(--pill);
+  }
+  .url-unit-compact .url-input {
+    min-height: 38px;
+    padding: 0 6px 0 14px;
+  }
+  .source-group summary .tag {
+    display: none;
+  }
+}

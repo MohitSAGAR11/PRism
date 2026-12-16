@@ -1,5 +1,4 @@
-import type { GitHubClient, RepoRef } from "../github/client.js";
-import { getFileContent } from "../github/pr.js";
+import type { ReviewSource } from "../review/source.js";
 import { estimateTokens } from "../util/tokens.js";
 
 /**
@@ -14,6 +13,8 @@ const CONVENTION_PATHS = [
   ".github/CONTRIBUTING.md",
   ".editorconfig",
 ];
+
+type ConventionSource = Pick<ReviewSource, "readFile" | "listDirectory">;
 
 const PER_FILE_TOKEN_CAP = 2_000;
 const TOTAL_TOKEN_CAP = 6_000;
@@ -36,29 +37,9 @@ function directoryOf(path: string): string {
  * get fetched. Probing each path blind also works, but every miss is a logged
  * 404 and a wasted round trip -- and most repos have none of these files.
  */
-async function existingPaths(
-  gh: GitHubClient,
-  ref: RepoRef,
-  gitRef: string,
-): Promise<Set<string>> {
+async function existingPaths(source: ConventionSource): Promise<string[]> {
   const directories = [...new Set(CONVENTION_PATHS.map(directoryOf))];
-  const found = new Set<string>();
-
-  await Promise.all(
-    directories.map(async (dir) => {
-      try {
-        const { data } = await gh.repos.getContent({ ...ref, path: dir, ref: gitRef });
-        if (!Array.isArray(data)) return;
-        for (const entry of data) {
-          if (entry.type === "file") found.add(entry.path);
-        }
-      } catch {
-        // A missing directory just means none of its files are candidates.
-      }
-    }),
-  );
-
-  return found;
+  return (await Promise.all(directories.map((dir) => source.listDirectory(dir)))).flat();
 }
 
 /**
@@ -68,12 +49,8 @@ async function existingPaths(
  * across a run: iterate CONVENTION_PATHS in a fixed order and never interleave
  * anything request-specific.
  */
-export async function collectConventions(
-  gh: GitHubClient,
-  ref: RepoRef,
-  gitRef: string,
-): Promise<string> {
-  const present = await existingPaths(gh, ref, gitRef);
+export async function collectConventions(source: ConventionSource): Promise<string> {
+  const present = await existingPaths(source);
   const byLowerCase = new Map<string, string>();
   for (const p of present) byLowerCase.set(p.toLowerCase(), p);
 
@@ -86,7 +63,7 @@ export async function collectConventions(
     const actual = byLowerCase.get(path.toLowerCase());
     if (!actual) continue;
 
-    const content = await getFileContent(gh, ref, actual, gitRef);
+    const content = await source.readFile(actual);
     if (!content?.trim()) continue;
 
     const budget = Math.min(PER_FILE_TOKEN_CAP, TOTAL_TOKEN_CAP - spent);

@@ -5,7 +5,9 @@ import type { ParsedFile } from "../github/diff.js";
 import type { PullRequestInfo } from "../github/pr.js";
 import { addUsage, ZERO_USAGE, type Usage } from "../llm/client.js";
 import { completeStructured } from "../llm/complete.js";
+import type { ModelProvider } from "../llm/provider.js";
 import { mapPool } from "../util/pool.js";
+import { redactSecrets } from "../util/redact.js";
 import { buildReviewSystemPrompt, buildReviewUserPrompt } from "./prompt.js";
 import {
   clampConfidence,
@@ -16,10 +18,11 @@ import {
 } from "./schema.js";
 
 const GROUP_CONCURRENCY = 3;
+const MAX_ERROR_LENGTH = 300;
 
 export interface AnalyzeOptions {
   client: OpenAI;
-  openRouterKey: string;
+  provider: ModelProvider;
   cfg: Config;
   pr: PullRequestInfo;
   groups: FileGroup[];
@@ -51,7 +54,7 @@ export async function analyze(opts: AnalyzeOptions): Promise<AnalyzeResult> {
     try {
       const res = await completeStructured({
         client: opts.client,
-        apiKey: opts.openRouterKey,
+        provider: opts.provider,
         model: opts.cfg.model,
         fallbackModels: opts.cfg.fallbackModels,
         system,
@@ -62,7 +65,10 @@ export async function analyze(opts: AnalyzeOptions): Promise<AnalyzeResult> {
       });
       return { paths, res };
     } catch (err) {
-      return { paths, error: err instanceof Error ? err.message : String(err) };
+      // Logged and shown to users, so anything key-shaped comes out here.
+      const message = redactSecrets(err instanceof Error ? err.message : String(err));
+      opts.onProgress?.(`group ${i + 1} failed: ${message}`);
+      return { paths, error: message.slice(0, MAX_ERROR_LENGTH) };
     }
   });
 

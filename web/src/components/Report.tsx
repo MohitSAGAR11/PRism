@@ -56,7 +56,7 @@ function Correction({ finding }: { finding: WebFinding }) {
 function ReportedFinding({ finding, letter, result }: { finding: WebFinding; letter: string; result: WebReviewResult }) {
   const diff = result.diffs.find((d) => d.path === finding.file);
   return (
-    <article className="card finding" id={`finding-${finding.id}`} tabIndex={-1} data-reveal>
+    <article className="finding" id={`finding-${finding.id}`} tabIndex={-1} data-reveal>
       <header className="finding-head">
         <h3>
           <span className="finding-letter">{letter}</span>
@@ -157,7 +157,7 @@ export function Report({ result, letters, cached }: ReportProps) {
       </header>
 
       {quiet ? (
-        <div className="card quiet" data-reveal>
+        <div className="quiet" data-reveal>
           <p className="quiet-title">Nothing worth saying.</p>
           <p>
             PRism would post a one-line summary and no inline comments. An empty review is the correct review for most
@@ -166,7 +166,7 @@ export function Report({ result, letters, cached }: ReportProps) {
         </div>
       ) : (
         <div className="findings">
-          <h3 className="section-title">Would be posted</h3>
+          <h3 className="report-subhead">Would be posted</h3>
           {reported.map((f) => (
             <ReportedFinding key={f.id} finding={f} letter={letterOf(f)} result={result} />
           ))}
@@ -175,7 +175,7 @@ export function Report({ result, letters, cached }: ReportProps) {
 
       {refuted.length > 0 && (
         <div className="refuted" data-reveal>
-          <h3 className="section-title">
+          <h3 className="report-subhead">
             Refuted by pass 2 <span className="count">{refuted.length}</span>
           </h3>
           <p className="section-note">
@@ -192,7 +192,7 @@ export function Report({ result, letters, cached }: ReportProps) {
 
       {withheld.length > 0 && (
         <div className="withheld-block" data-reveal>
-          <h3 className="section-title">
+          <h3 className="report-subhead">
             Withheld <span className="count">{withheld.length}</span>
           </h3>
           <ol className="struck-list">
@@ -205,7 +205,7 @@ export function Report({ result, letters, cached }: ReportProps) {
 
       {result.failures.length > 0 && (
         <div className="failures" role="note">
-          <h3 className="section-title">Partly reviewed</h3>
+          <h3 className="report-subhead">Partly reviewed</h3>
           <ul>
             {result.failures.map((f, i) => (
               <li key={i}>

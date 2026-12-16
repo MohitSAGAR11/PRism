@@ -23,10 +23,15 @@ const SessionSchema = z.object({
   installationIds: z.array(z.number().int()),
   /** Repositories (GitHub ids) the user can push to, across those installations. */
   repoIds: z.array(z.number().int()),
+  /** See account/access.ts: who may change an installation's API key. */
+  adminOf: z.record(z.string()).default({}),
+  signedInAt: z.number().default(0),
   exp: z.number(),
 });
 
 export type Session = z.infer<typeof SessionSchema>;
+/** What `writeSession` accepts: fields with a default may be left out. */
+export type SessionInput = z.input<typeof SessionSchema>;
 
 /** Hono context type for routes behind `requireSession`. */
 export type AuthEnv = { Variables: { session: Session } };
@@ -50,7 +55,7 @@ export async function readSession(c: Context, secret: string, now = Date.now()):
   }
 }
 
-export async function writeSession(c: Context, secret: string, session: Session): Promise<void> {
+export async function writeSession(c: Context, secret: string, session: SessionInput): Promise<void> {
   await setSignedCookie(c, SESSION_COOKIE, JSON.stringify(session), secret, {
     ...COOKIE_OPTIONS,
     maxAge: Math.floor(SESSION_TTL_MS / 1000),

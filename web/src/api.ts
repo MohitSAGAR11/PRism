@@ -6,6 +6,8 @@ export interface DemoConfig {
   model: string;
   verifyModel: string;
   samples: SampleInfo[];
+  /** Where to install the GitHub App, if this server runs one. */
+  installUrl: string | null;
 }
 
 export class ClientError extends Error {

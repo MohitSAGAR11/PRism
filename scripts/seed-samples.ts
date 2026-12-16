@@ -16,6 +16,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createOctokit } from "../src/github/client.js";
 import { createClient } from "../src/llm/client.js";
+import { openRouter } from "../src/llm/provider.js";
 import { run } from "../src/review/run.js";
 import { makeReadOnly } from "../src/server/result.js";
 import { SAMPLES } from "../src/server/samples.js";
@@ -52,7 +53,7 @@ const service = new ReviewService({
   },
   github: makeReadOnly(createOctokit(githubToken, { quiet: true })),
   createGitHub: () => makeReadOnly(createOctokit(githubToken, { quiet: true })),
-  createModelClient: (key) => createClient(key),
+  createModelClient: (key) => createClient(openRouter(key)),
   runReview: run,
 });
 

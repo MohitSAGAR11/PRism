@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { LOGIN_URL, type AuthState } from "../auth";
+import { GitHubIcon, Wordmark } from "./Wordmark";
 
 const ITEMS = [
   { id: "top", label: "Try it" },
@@ -39,15 +41,51 @@ function useActiveSection(): SectionId {
   return active;
 }
 
-export function Nav() {
+/** The scrolled state draws the hairline under the bar. */
+function useScrolled(): boolean {
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const onScroll = (): void => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  return scrolled;
+}
+
+function AccountAction({ auth }: { auth: AuthState }) {
+  if (auth.status === "signed-in") {
+    return (
+      <a className="topbar-link" href="/setup">
+        Settings
+      </a>
+    );
+  }
+  if (auth.status === "signed-out") {
+    return (
+      <a className="topbar-link" href={LOGIN_URL}>
+        Sign in
+      </a>
+    );
+  }
+  return null;
+}
+
+interface NavProps {
+  auth: AuthState;
+  installUrl: string | null;
+}
+
+export function Nav({ auth, installUrl }: NavProps) {
   const active = useActiveSection();
+  const scrolled = useScrolled();
   const listRef = useRef<HTMLUListElement>(null);
-  const [lamp, setLamp] = useState<{ x: number; w: number } | null>(null);
+  const [rule, setRule] = useState<{ x: number; w: number } | null>(null);
 
   useLayoutEffect(() => {
     const measure = (): void => {
       const link = listRef.current?.querySelector<HTMLElement>(`[data-id="${active}"]`);
-      if (link) setLamp({ x: link.offsetLeft, w: link.offsetWidth });
+      if (link) setRule({ x: link.offsetLeft, w: link.offsetWidth });
     };
     measure();
     window.addEventListener("resize", measure);
@@ -55,42 +93,45 @@ export function Nav() {
   }, [active]);
 
   return (
-    <header className="nav">
-      <a className="nav-mark" href="#top" aria-label="PRism, back to top">
-        PRism
-      </a>
-      <nav aria-label="Main" className="nav-pill">
-        <ul ref={listRef}>
-          {lamp && (
-            <li
-              className="nav-lamp"
+    <header className="topbar" data-scrolled={scrolled || undefined}>
+      <div className="topbar-inner wrap">
+        <Wordmark href="#top" label="PRism, back to top" />
+        <nav aria-label="Main" className="topnav">
+          <ul ref={listRef}>
+            {ITEMS.map((item) => (
+              <li key={item.id}>
+                <a href={`#${item.id}`} data-id={item.id} aria-current={active === item.id ? "true" : undefined}>
+                  {item.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+          {rule && (
+            <span
+              className="topnav-rule"
               aria-hidden="true"
-              style={{ transform: `translateX(${lamp.x}px)`, width: `${lamp.w}px` }}
+              style={{ transform: `translateX(${rule.x}px)`, width: `${rule.w}px` }}
             />
           )}
-          {ITEMS.map((item) => (
-            <li key={item.id}>
-              <a href={`#${item.id}`} data-id={item.id} aria-current={active === item.id ? "true" : undefined}>
-                {item.label}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
-      <a
-        className="nav-icon"
-        href="https://github.com/MohitSAGAR11/PRism"
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="PRism on GitHub"
-      >
-        <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true">
-          <path
-            fill="currentColor"
-            d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z"
-          />
-        </svg>
-      </a>
+        </nav>
+        <div className="topbar-actions">
+          <AccountAction auth={auth} />
+          {installUrl && (
+            <a className="btn btn-ghost btn-small" href={installUrl}>
+              Install on GitHub
+            </a>
+          )}
+          <a
+            className="icon-link"
+            href="https://github.com/MohitSAGAR11/PRism"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="PRism on GitHub"
+          >
+            <GitHubIcon size={18} />
+          </a>
+        </div>
+      </div>
     </header>
   );
 }

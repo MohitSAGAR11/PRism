@@ -1,14 +1,10 @@
-import type { ConventionSource } from "./types.js";
-
 /**
- * A scope is the storage key for one set of rules. Three kinds:
+ * A scope is the storage key for one set of rules. Two kinds:
  *
- *   installation:<id>:<owner/repo>  a repository read through an installation.
- *                                   Per installation, so two orgs installing the
- *                                   App never see each other's private rules.
- *   public:<owner/repo>             a public source repository. Shared by every
- *                                   installation that uses it, so it is learned
- *                                   once per window in total, not once per user.
+ *   installation:<id>:<owner/repo>  a repository whose rules one installation
+ *                                   uses: its own, or a public one it borrows
+ *                                   conventions from. Never shared, because each
+ *                                   account's own model writes these rules.
  *   repository:<owner/repo>         learned by the CLI with a personal token,
  *                                   without the App.
  *
@@ -20,18 +16,8 @@ export function installationScope(installationId: number, repository: string): s
   return `installation:${installationId}:${repository}`.toLowerCase();
 }
 
-export function publicScope(repository: string): string {
-  return `public:${repository}`.toLowerCase();
-}
-
 export function repositoryScope(repository: string): string {
   return `repository:${repository}`.toLowerCase();
-}
-
-export function sourceScope(installationId: number, source: ConventionSource): string {
-  return source.visibility === "public"
-    ? publicScope(source.repository)
-    : installationScope(installationId, source.repository);
 }
 
 /** Prefix of every scope an installation owns; used when it is uninstalled. */

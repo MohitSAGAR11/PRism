@@ -31,10 +31,12 @@ function sameString(a: string, b: string): boolean {
  * sent to GitHub, which must come back unchanged. Without it, an attacker could
  * send you a callback URL carrying *their* code and sign you in as them.
  *
- * One path has no state: with "Request user authorization during installation"
- * enabled, GitHub redirects here straight after an install, with `code`,
- * `installation_id` and `setup_action` but no `state`. That path is allowed only
- * when `setup_action` is present.
+ * One path arrives without state: with "Request user authorization during
+ * installation" enabled, GitHub redirects here straight after an install. Its
+ * code is ignored and a normal sign-in is started instead, which GitHub answers
+ * at once because the user has just authorized the App. Accepting that code
+ * would let anyone forge such a link, sign you in to *their* account, and wait
+ * for you to paste your API key into it.
  */
 export function mountAuth(app: Hono, deps: AuthRouteDeps): void {
   const after = deps.afterLoginPath ?? "/setup";
@@ -46,7 +48,9 @@ export function mountAuth(app: Hono, deps: AuthRouteDeps): void {
 
   app.get("/api/auth/github/login", (c) => {
     const state = randomBytes(16).toString("hex");
-    setCookie(c, STATE_COOKIE, state, { ...COOKIE_OPTIONS, maxAge: STATE_TTL_SEC });
+    // Where to land afterwards travels in our own cookie, not through GitHub.
+    const installationId = /^\d{1,15}$/.exec(c.req.query("installation_id") ?? "")?.[0] ?? "";
+    setCookie(c, STATE_COOKIE, `${state}.${installationId}`, { ...COOKIE_OPTIONS, maxAge: STATE_TTL_SEC });
     return c.redirect(deps.oauth.authorizeUrl(state), 302);
   });
 
@@ -54,24 +58,27 @@ export function mountAuth(app: Hono, deps: AuthRouteDeps): void {
     const code = c.req.query("code") ?? "";
     const state = c.req.query("state") ?? "";
     const setupAction = c.req.query("setup_action");
-    const expected = getCookie(c, STATE_COOKIE) ?? "";
+    const [expected = "", wanted = ""] = (getCookie(c, STATE_COOKIE) ?? "").split(".");
     deleteCookie(c, STATE_COOKIE, COOKIE_OPTIONS);
 
     if (c.req.query("error")) return c.redirect(back({ auth_error: "Sign-in was cancelled." }), 302);
+    if (!state && setupAction) {
+      const id = new URLSearchParams({ installation_id: c.req.query("installation_id") ?? "" });
+      return c.redirect(`/api/auth/github/login?${id.toString()}`, 302);
+    }
     if (!code) return c.redirect(back({ auth_error: "GitHub did not return a sign-in code." }), 302);
 
-    const fromInstall = !state && Boolean(setupAction);
-    if (!fromInstall && (!state || !expected || !sameString(state, expected))) {
+    if (!state || !expected || !sameString(state, expected)) {
       return c.redirect(back({ auth_error: "Sign-in expired or was tampered with. Try again." }), 302);
     }
 
     try {
       const token = await deps.oauth.exchangeCode(code);
       const who = await deps.oauth.identify(token);
-      await writeSession(c, deps.sessionSecret, { ...who, exp: now() + SESSION_TTL_MS });
+      await writeSession(c, deps.sessionSecret, { ...who, signedInAt: now(), exp: now() + SESSION_TTL_MS });
       deps.log({ msg: "auth.signed_in", login: who.login, installations: who.installationIds.length });
 
-      const requested = Number(c.req.query("installation_id"));
+      const requested = Number(wanted || c.req.query("installation_id"));
       return c.redirect(
         back(who.installationIds.includes(requested) ? { installation_id: String(requested) } : {}),
         302,

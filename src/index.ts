@@ -3,7 +3,10 @@ import * as github from "@actions/github";
 import { SEVERITIES, type Category, type Config, type Severity } from "./config.js";
 import { createOctokit } from "./github/client.js";
 import { createClient, formatUsage } from "./llm/client.js";
+import { describeModelError, ModelUnavailableError } from "./llm/errors.js";
+import { isOpenRouter, normalizeBaseUrl, OPENROUTER_BASE_URL, type ModelProvider } from "./llm/provider.js";
 import { run } from "./review/run.js";
+import { redactSecrets } from "./util/redact.js";
 
 function optionalString(name: string): string | undefined {
   const value = core.getInput(name).trim();
@@ -74,6 +77,16 @@ function readInputs(): Partial<Config> {
   return inputs;
 }
 
+/** `openrouter-api-key` is the original input name and still works, for OpenRouter only. */
+function readProvider(): ModelProvider {
+  const url = normalizeBaseUrl(optionalString("base-url") ?? OPENROUTER_BASE_URL);
+  if (!url.ok) throw new Error(`base-url: ${url.message}`);
+  const key = optionalString("api-key") ?? (isOpenRouter(url.value) ? optionalString("openrouter-api-key") : undefined);
+  if (!key) throw new Error("No API key. Pass api-key from a repository secret, and check that the secret exists.");
+  core.setSecret(key);
+  return { baseUrl: url.value, apiKey: key };
+}
+
 function resolvePullNumber(): number {
   const explicit = optionalString("pull-number");
   if (explicit) return Number(explicit);
@@ -89,7 +102,7 @@ function resolvePullNumber(): number {
 }
 
 async function main(): Promise<void> {
-  const openRouterKey = core.getInput("openrouter-api-key", { required: true });
+  const provider = readProvider();
   const githubToken = core.getInput("github-token", { required: true });
   const dryRun = core.getBooleanInput("dry-run");
 
@@ -98,18 +111,23 @@ async function main(): Promise<void> {
 
   const result = await run({
     gh: createOctokit(githubToken),
-    client: createClient(openRouterKey),
-    openRouterKey,
+    client: createClient(provider),
+    provider,
     ref: { owner, repo },
     pull,
     inputs: readInputs(),
+    // Everywhere but a plain `pull_request` run, a fork's pull request is
+    // reviewed with this repository's key. Its author must not be able to pick
+    // a costly fallback model or ignore their own files. (A `pull_request` run
+    // from a fork gets no secrets, so there a branch may try out new settings.)
+    configFromBase: github.context.eventName !== "pull_request",
     dryRun,
     log: (m) => core.info(m),
   });
 
   core.setOutput("findings", String(result.split.inline.length + result.split.summaryOnly.length));
   core.setOutput("inline-comments", String(result.split.inline.length));
-  core.setOutput("cost-usd", result.usage.cost.toFixed(4));
+  core.setOutput("cost-usd", result.usage.costUnknown ? "" : result.usage.cost.toFixed(4));
   core.setOutput("models", result.models.join(","));
 
   // Cost and model routing belong somewhere visible: a fallback silently
@@ -132,5 +150,7 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
-  core.setFailed(err instanceof Error ? err.message : String(err));
+  const message = err instanceof Error ? err.message : String(err);
+  const hint = err instanceof ModelUnavailableError ? `${describeModelError(err.detail)} ` : "";
+  core.setFailed(redactSecrets(hint + message));
 });

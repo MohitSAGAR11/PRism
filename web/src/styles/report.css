@@ -1,181 +1,169 @@
-/* ---------- Report ---------- */
+/* The report: what would be posted, what was refuted, what was withheld. */
 
 .report {
   margin-top: 72px;
 }
 
 .report-head h2 {
-  font-size: clamp(1.5rem, 1.1rem + 1.2vw, 2rem);
-  font-weight: 700;
+  font-family: var(--serif);
+  font-size: var(--text-heading-sm);
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  line-height: 1.15;
 }
 
 .report-head h2 a {
+  color: var(--white);
   text-decoration: none;
 }
 
 .report-head h2 a:hover {
   text-decoration: underline;
+  text-decoration-color: var(--copper-line);
 }
 
 .report-num {
-  color: var(--ink-3);
+  color: var(--steel);
 }
 
 .report-summary {
-  margin-top: 10px;
-  max-width: 70ch;
-  color: var(--ink-2);
+  max-width: 68ch;
+  margin-top: 12px;
+  color: var(--mist);
   font-size: 1.0625rem;
 }
 
-.section-title {
+.report-subhead {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
-  font-size: 1.125rem;
-  font-weight: 700;
+  margin: 48px 0 16px;
+  color: var(--white);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .count {
-  color: var(--ink-3);
-  font-weight: 500;
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--slate);
+  border-radius: var(--pill);
+  color: var(--mist);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
 .section-note {
-  margin-top: 6px;
-  max-width: 70ch;
-  color: var(--ink-2);
-  font-size: 14.5px;
+  max-width: 68ch;
+  margin: -6px 0 16px;
+  color: var(--fog);
+  font-size: 14px;
 }
 
 .quiet {
-  position: relative;
   margin-top: 32px;
-  padding: 44px 40px;
-  overflow: hidden;
-  background:
-    radial-gradient(120% 90% at 100% 0%, var(--rose-wash), transparent 60%),
-    var(--card);
+  padding: 28px 30px;
+  border: 1px solid var(--graphite);
+  border-radius: var(--radius-card);
+  background: var(--onyx);
 }
 
 .quiet-title {
-  font-size: clamp(2rem, 1.3rem + 2.6vw, 3.5rem);
-  font-weight: 900;
-  letter-spacing: -0.035em;
-  line-height: 1.05;
+  color: var(--white);
+  font-family: var(--serif);
+  font-size: 1.75rem;
+  letter-spacing: 0.01em;
 }
 
-.quiet p:not(.quiet-title) {
-  margin-top: 12px;
+.quiet p + p {
   max-width: 62ch;
-  color: var(--ink-2);
+  margin-top: 10px;
+  color: var(--mist);
 }
 
-.findings,
-.refuted,
-.withheld-block,
-.failures {
-  margin-top: 48px;
+/* ---- A finding that would be posted ---- */
+
+.findings {
+  display: grid;
+  gap: 16px;
+}
+
+.findings .report-subhead {
+  margin-bottom: 0;
 }
 
 .finding {
-  margin-top: 16px;
-  padding: 26px 28px 24px;
+  padding: 24px 26px;
+  border: 1px solid var(--graphite);
+  border-radius: var(--radius-card);
+  background: var(--onyx);
   scroll-margin-top: 96px;
 }
 
-.finding:focus {
-  outline: none;
+.finding:focus-visible {
+  outline-offset: 4px;
 }
 
 .finding-head h3 {
   display: flex;
-  gap: 12px;
   align-items: baseline;
+  gap: 12px;
+  color: var(--white);
   font-size: 1.25rem;
-  font-weight: 700;
-  line-height: 1.3;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
 }
 
 .finding-letter,
 .letter-chip,
 .struck-letter {
-  flex: none;
   display: inline-grid;
+  flex: none;
   place-items: center;
   min-width: 26px;
   height: 26px;
-  padding: 0 5px;
-  border-radius: 6px;
-  background: var(--ink);
-  color: var(--plate);
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 650;
-  letter-spacing: 0;
-}
-
-.letter-chip {
-  min-width: 22px;
-  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--copper-line);
+  border-radius: var(--pill);
+  color: var(--copper);
+  font-family: var(--mono);
   font-size: 12px;
+  font-weight: 600;
 }
 
 .finding-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 18px;
-  margin: 8px 0 0 38px;
-  color: var(--ink-3);
-  font-size: 13.5px;
-}
-
-.sev {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  margin-top: 10px;
+  color: var(--fog);
   font-size: 13px;
-  font-weight: 600;
-  color: var(--ink);
 }
 
-.sev-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 2px;
-  background: var(--sev);
+.finding-meta .mono {
+  color: var(--mist);
 }
 
-.sev[data-severity="critical"] {
-  --sev: var(--sev-critical);
-}
-.sev[data-severity="high"] {
-  --sev: var(--sev-high);
-}
-.sev[data-severity="medium"] {
-  --sev: var(--sev-medium);
-}
-.sev[data-severity="low"] {
-  --sev: var(--sev-low);
-}
-
-/* Diff excerpt */
+/* ---- Diff excerpt, with the comment pinned under its line ---- */
 
 .diff,
 .diff-outside {
-  margin-top: 18px;
-  border: 1px solid var(--rule);
-  border-radius: 12px;
-  background: var(--plate-raised);
+  margin-top: 20px;
+  border: 1px solid var(--graphite);
+  border-radius: var(--radius-card);
+  background: var(--carbon);
   overflow: hidden;
 }
 
 .diff-outside > p {
-  padding: 12px 16px;
-  color: var(--ink-2);
+  padding: 14px 18px;
+  color: var(--fog);
   font-size: 14px;
-  border-bottom: 1px solid var(--rule);
 }
 
 .diff-scroll {
@@ -185,43 +173,44 @@
 .diff-table {
   width: 100%;
   border-collapse: collapse;
-  font-family: var(--font-mono);
+  font-family: var(--mono);
   font-size: 12.5px;
   line-height: 1.65;
 }
 
 .diff-hunk {
-  caption-side: top;
-  padding: 6px 14px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--graphite);
+  color: var(--steel);
   text-align: left;
-  color: var(--ink-3);
-  background: var(--plate-sunk);
-  border-bottom: 1px solid var(--rule);
+  caption-side: top;
 }
 
 .diff-num {
   width: 1%;
-  padding: 0 8px;
+  padding: 0 10px;
+  color: var(--ash);
   text-align: right;
-  color: var(--ink-3);
+  white-space: nowrap;
   user-select: none;
-  font-variant-numeric: tabular-nums;
 }
 
 .diff-sign {
   width: 1%;
   padding: 0 6px;
-  color: var(--ink-3);
+  color: var(--steel);
+  text-align: center;
   user-select: none;
 }
 
 .diff-code {
-  padding-right: 16px;
+  padding: 0 16px 0 4px;
+  color: var(--silver);
   white-space: pre;
 }
 
 .diff-code code {
-  font-size: inherit;
+  font-family: inherit;
 }
 
 .diff-row[data-kind="add"] {
@@ -238,121 +227,117 @@
 }
 
 .diff-row[data-target] {
-  background: var(--sodium);
+  background: var(--copper-soft);
+}
+.diff-row[data-target] .diff-code {
+  color: var(--white);
 }
 
 .diff-pin {
   display: inline-grid;
   place-items: center;
-  min-width: 16px;
-  height: 16px;
-  border-radius: 4px;
-  background: var(--ink);
-  color: var(--plate);
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--copper);
+  color: var(--onyx);
   font-size: 10.5px;
   font-weight: 700;
 }
 
 .diff-comment {
-  padding: 16px 18px 18px;
-  border-top: 1px solid var(--rule);
-  background: var(--plate);
+  padding: 18px 20px 20px;
+  border-top: 1px solid var(--graphite);
+  background: var(--onyx);
 }
 
 .comment-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 12px;
 }
 
 .comment-cat {
-  color: var(--ink-3);
-  font-size: 13px;
+  color: var(--copper);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .comment-body {
-  margin-top: 10px;
   max-width: 72ch;
+  margin-top: 12px;
+  color: var(--bone);
 }
 
 .fails {
-  margin-top: 10px;
   max-width: 72ch;
-  color: var(--ink);
+  margin-top: 10px;
+  color: var(--mist);
+  font-size: 14px;
 }
 
 .fails-label {
-  font-weight: 700;
+  color: var(--white);
+  font-weight: 600;
 }
 
 .suggestion {
   margin-top: 14px;
+  border: 1px solid var(--graphite);
+  border-radius: 8px;
+  overflow: hidden;
 }
 
 .suggestion-label {
   display: block;
-  margin-bottom: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink-2);
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--graphite);
+  color: var(--fog);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .suggestion pre {
-  margin: 0;
-  padding: 10px 14px;
-  border-radius: var(--radius-sm);
-  background: var(--add-bg);
-  overflow-x: auto;
+  padding: 12px 14px;
+  background: var(--carbon);
+  color: var(--silver);
   font-size: 12.5px;
+  line-height: 1.6;
+  overflow-x: auto;
 }
 
 .verdict-note {
-  margin-top: 12px;
   max-width: 76ch;
-  color: var(--ink-2);
-  font-size: 14.5px;
+  margin-top: 16px;
+  color: var(--mist);
+  font-size: 14px;
 }
 
 .verdict-label {
-  font-weight: 650;
-  color: var(--ink);
+  color: var(--copper);
+  font-weight: 600;
 }
 
-/* Refuted and withheld rows: dense, struck, never removed */
+/* ---- Refuted and withheld: ledger rows on hairlines ---- */
 
 .struck-list {
-  margin: 18px 0 0;
-  padding: 4px 22px;
-  list-style: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--card);
+  border-top: 1px solid var(--graphite);
 }
 
 .struck,
 .withheld {
-  padding: 16px 0;
-  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--graphite);
   scroll-margin-top: 96px;
-}
-
-.struck:first-child,
-.withheld:first-child {
-  border-top: 0;
-}
-
-.struck:focus,
-.withheld:focus {
-  outline: none;
-  background: var(--hover);
 }
 
 .struck summary,
 .withheld {
   display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) auto auto;
-  align-items: baseline;
-  gap: 4px 16px;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 4px;
 }
 
 .struck summary {
@@ -364,145 +349,174 @@
   display: none;
 }
 
-.struck-letter {
-  min-width: 22px;
-  height: 22px;
-  font-size: 12px;
-  background: transparent;
-  color: var(--ink-3);
-  border: 1px solid var(--rule-strong);
+.struck summary:hover .struck-title {
+  color: var(--white);
+}
+
+.struck .struck-letter,
+.withheld .struck-letter {
+  border-color: var(--slate);
+  color: var(--steel);
+}
+
+.struck .struck-letter {
   text-decoration: line-through;
 }
 
 .struck-title {
-  color: var(--ink-2);
-  text-decoration: line-through;
-  text-decoration-color: var(--ink-3);
-  text-decoration-thickness: 1px;
-}
-
-.withheld .struck-title {
-  text-decoration: none;
+  color: var(--silver);
+  transition: color var(--fast) ease;
 }
 
 .struck-where {
-  color: var(--ink-3);
-  font-size: 12.5px;
-  white-space: nowrap;
-}
-
-.struck .sev {
-  color: var(--ink-3);
-}
-
-.struck .sev-dot {
-  background: var(--rule-strong);
-}
-
-.struck-reason {
-  margin: 8px 0 0 46px;
-  max-width: 76ch;
-  font-size: 14.5px;
-}
-
-.stamp {
-  display: inline-block;
-  margin-right: 6px;
-  padding: 0 6px;
-  border: 1px solid var(--rose);
-  border-radius: 999px;
-  color: var(--rose-ink);
-  font-size: 11.5px;
-  font-weight: 700;
-  line-height: 18px;
+  color: var(--steel);
+  font-size: 12px;
 }
 
 .struck-detail {
-  margin: 10px 0 0 46px;
-  max-width: 76ch;
-  color: var(--ink-2);
-  font-size: 14.5px;
+  padding: 0 4px 14px 44px;
+  color: var(--fog);
+  font-size: 14px;
+}
+
+.struck-detail p {
+  max-width: 72ch;
+}
+
+.struck-detail .fails {
+  color: var(--fog);
+}
+
+.struck-reason {
+  padding: 0 4px 16px 44px;
+  max-width: calc(76ch + 44px);
+  color: var(--mist);
+  font-size: 14px;
+}
+
+.stamp {
+  margin-right: 6px;
+  padding: 2px 9px;
+  border: 1px solid var(--slate);
+  border-radius: var(--pill);
+  color: var(--fog);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.withheld {
+  grid-template-columns: auto minmax(0, 1fr) auto;
 }
 
 .withheld-why {
   grid-column: 2 / -1;
-  color: var(--ink-3);
-  font-size: 13.5px;
+  margin-top: -8px;
+  color: var(--steel);
+  font-size: 13px;
 }
 
-.failures ul {
-  margin: 12px 0 0;
-  padding-left: 18px;
-  color: var(--ink-2);
+.failures {
+  margin-top: 40px;
+  padding: 18px 20px;
+  border: 1px solid rgb(224 128 111 / 0.35);
+  border-radius: var(--radius-card);
 }
 
-/* Files and meta */
+.failures .report-subhead {
+  margin-top: 0;
+}
+
+.failures li {
+  color: var(--mist);
+  font-size: 14px;
+}
+
+/* ---- Files and run metadata ---- */
 
 .files {
   margin-top: 40px;
-  font-size: 14.5px;
+  border-top: 1px solid var(--graphite);
+  border-bottom: 1px solid var(--graphite);
 }
 
 .files summary {
+  padding: 14px 4px;
+  color: var(--mist);
+  font-size: 14px;
   cursor: pointer;
-  color: var(--ink-2);
-  font-weight: 600;
+}
+
+.files summary:hover {
+  color: var(--white);
 }
 
 .file-list {
-  margin: 10px 0 0;
-  padding: 0;
-  list-style: none;
+  padding: 0 4px 14px;
 }
 
 .file-list li {
   display: flex;
   justify-content: space-between;
   gap: 16px;
-  padding: 6px 0;
-  border-top: 1px solid var(--rule);
-}
-
-.file-list .mono {
-  overflow-wrap: anywhere;
+  padding: 5px 0;
+  color: var(--silver);
+  font-size: 13px;
 }
 
 .file-delta {
   flex: none;
-  color: var(--ink-3);
-  font-family: var(--font-mono);
-  font-size: 12.5px;
+  color: var(--steel);
+  font-family: var(--mono);
+  font-size: 12px;
 }
 
 .file-delta .add {
   color: var(--add-ink);
 }
+
 .file-delta .del {
   color: var(--del-ink);
 }
 
 .file-skipped .mono {
-  color: var(--ink-3);
+  color: var(--steel);
 }
 
 .meta {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, auto));
   justify-content: start;
-  gap: 8px 36px;
-  margin: 32px 0 0;
-  padding: 18px 22px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-2);
+  gap: 18px 40px;
+  margin-top: 28px;
 }
 
 .meta dt {
-  color: var(--ink-3);
-  font-size: 12.5px;
+  color: var(--steel);
+  font-size: 12px;
 }
 
 .meta dd {
-  margin: 2px 0 0;
+  margin-top: 4px;
+  color: var(--silver);
   font-size: 13px;
+}
+
+@media (max-width: 860px) {
+  .meta {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .finding {
+    padding: 20px 18px;
+  }
+  .struck summary {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .struck summary .struck-where,
+  .struck summary .sev {
+    grid-column: 2;
+  }
+  .struck-detail,
+  .struck-reason {
+    padding-left: 4px;
+  }
 }

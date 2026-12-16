@@ -1,6 +1,5 @@
 import OpenAI from "openai";
-
-export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+import { isOpenRouter, type ModelProvider } from "./provider.js";
 
 export interface ClientOverrides {
   /**
@@ -12,18 +11,28 @@ export interface ClientOverrides {
   timeout?: number;
 }
 
-export function createClient(apiKey: string, overrides: ClientOverrides = {}): OpenAI {
+export function createClient(provider: ModelProvider, overrides: ClientOverrides = {}): OpenAI {
+  const fetchImpl = overrides.fetch ?? provider.fetch;
   return new OpenAI({
-    apiKey,
-    baseURL: OPENROUTER_BASE_URL,
+    // The SDK refuses an empty key; local servers ignore whatever is sent.
+    apiKey: provider.apiKey || "none",
+    baseURL: provider.baseUrl,
+    // Otherwise the SDK reads OPENAI_ORG_ID / OPENAI_PROJECT_ID from this
+    // process and sends them along with somebody else's key.
+    organization: null,
+    project: null,
     // OpenRouter uses these purely for app attribution on its rankings page.
-    defaultHeaders: {
-      "HTTP-Referer": "https://github.com/ai-pr-reviewer",
-      "X-OpenRouter-Title": "AI PR Reviewer",
-    },
+    ...(isOpenRouter(provider.baseUrl)
+      ? {
+          defaultHeaders: {
+            "HTTP-Referer": "https://github.com/MohitSAGAR11/PRism",
+            "X-OpenRouter-Title": "PRism",
+          },
+        }
+      : {}),
     maxRetries: overrides.maxRetries ?? 3,
     timeout: overrides.timeout ?? 180_000,
-    ...(overrides.fetch ? { fetch: overrides.fetch as never } : {}),
+    ...(fetchImpl ? { fetch: fetchImpl as never } : {}),
   });
 }
 
@@ -34,6 +43,8 @@ export interface Usage {
   cachedTokens: number;
   /** USD, straight from OpenRouter -- no local price table to keep in sync. */
   cost: number;
+  /** Set when some call came from a provider that does not report its price. */
+  costUnknown?: true;
 }
 
 export const ZERO_USAGE: Usage = {
@@ -49,6 +60,7 @@ export function addUsage(a: Usage, b: Usage): Usage {
     completionTokens: a.completionTokens + b.completionTokens,
     cachedTokens: a.cachedTokens + b.cachedTokens,
     cost: a.cost + b.cost,
+    ...(a.costUnknown || b.costUnknown ? { costUnknown: true as const } : {}),
   };
 }
 
@@ -59,13 +71,14 @@ interface RawUsage {
   prompt_tokens_details?: { cached_tokens?: number } | null;
 }
 
-export function readUsage(raw: unknown): Usage {
+export function readUsage(raw: unknown, reportsCost = true): Usage {
   const u = (raw ?? {}) as RawUsage;
   return {
     promptTokens: u.prompt_tokens ?? 0,
     completionTokens: u.completion_tokens ?? 0,
     cachedTokens: u.prompt_tokens_details?.cached_tokens ?? 0,
     cost: u.cost ?? 0,
+    ...(!reportsCost && u.cost === undefined ? { costUnknown: true as const } : {}),
   };
 }
 
@@ -73,6 +86,6 @@ export function formatUsage(u: Usage): string {
   const cached = u.cachedTokens > 0 ? ` (${u.cachedTokens.toLocaleString()} cached)` : "";
   return (
     `${u.promptTokens.toLocaleString()} in${cached} / ` +
-    `${u.completionTokens.toLocaleString()} out / $${u.cost.toFixed(4)}`
+    `${u.completionTokens.toLocaleString()} out${u.costUnknown ? "" : ` / $${u.cost.toFixed(4)}`}`
   );
 }

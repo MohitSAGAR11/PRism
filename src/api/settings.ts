@@ -10,6 +10,8 @@ import type { ConventionSource, ConventionStore } from "../conventions/types.js"
 import { publicRepoName, type GitHubAppApi, type InstalledRepo } from "../github/app-auth.js";
 import type { GitHubClient } from "../github/client.js";
 import { SlidingWindowLimiter } from "../server/limits.js";
+import { fail, parseJson } from "./http.js";
+import { registerModelRoutes, type ModelRouteDeps } from "./model-settings.js";
 
 /**
  * The settings API, mounted at /api/settings. Every route:
@@ -22,7 +24,8 @@ import { SlidingWindowLimiter } from "../server/limits.js";
  * failure, the same error shape the demo API uses.
  */
 
-export interface SettingsDeps {
+export interface SettingsDeps
+  extends Pick<ModelRouteDeps, "accounts" | "listModels" | "checkModels" | "reviewsPerDay"> {
   github: GitHubAppApi;
   store: ConventionStore;
   triggers: LearningTriggers;
@@ -30,12 +33,6 @@ export interface SettingsDeps {
   sessionSecret: string;
   log: (entry: Record<string, unknown>) => void;
   now?: () => number;
-}
-
-type ApiCode = "invalid_request" | "forbidden" | "not_found" | "conflict" | "rate_limited" | "unsupported_media" | "internal";
-
-function fail(c: Context, status: 400 | 403 | 404 | 409 | 415 | 429 | 500, code: ApiCode, message: string, extra: Record<string, unknown> = {}) {
-  return c.json({ error: { code, message, ...extra } }, status);
 }
 
 // ---- request bodies -------------------------------------------------------
@@ -62,20 +59,6 @@ const SourcesSchema = z
   .strict();
 
 const LearnedToggleSchema = z.object({ rule: z.string().min(1).max(500), enabled: z.boolean() }).strict();
-
-async function parseJson<T extends z.ZodTypeAny>(c: Context, schema: T): Promise<{ ok: true; value: z.infer<T> } | { ok: false; message: string }> {
-  let raw: unknown;
-  try {
-    raw = await c.req.json();
-  } catch {
-    return { ok: false, message: "Body must be JSON." };
-  }
-  const parsed = schema.safeParse(raw);
-  if (!parsed.success) {
-    return { ok: false, message: parsed.error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`).join("; ") };
-  }
-  return { ok: true, value: parsed.data };
-}
 
 // ---- the router -----------------------------------------------------------
 
@@ -161,6 +144,15 @@ export function settingsRoutes(deps: SettingsDeps): Hono<AuthEnv> {
       c.var.session.installationIds.map((id) => deps.github.describeInstallation(id).catch(() => null)),
     );
     return c.json({ data: infos.filter((i) => i !== null) });
+  });
+
+  registerModelRoutes(api, {
+    ...deps,
+    now,
+    installationOf,
+    // Not the cached list: a repository added a moment ago must count when
+    // deciding who may redirect where its code is sent.
+    currentRepos: (id) => deps.github.installationRepos(id),
   });
 
   // GET /installations/:installationId/repos -> repositories in one installation.

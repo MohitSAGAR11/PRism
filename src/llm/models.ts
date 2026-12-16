@@ -1,7 +1,9 @@
-import { OPENROUTER_BASE_URL } from "./client.js";
+import { createHash } from "node:crypto";
+import { LruCache } from "../util/lru.js";
+import { isOpenRouter, type ModelProvider } from "./provider.js";
 
 /**
- * Model metadata from OpenRouter's catalogue.
+ * Model metadata from the provider's catalogue.
  *
  * `contextLength` lets the token budget adapt automatically when the configured
  * model changes, instead of hardcoding a window per model. `supportedParameters`
@@ -19,64 +21,89 @@ export interface ModelInfo {
 
 const DEFAULT_CONTEXT_LENGTH = 128_000;
 const CATALOGUE_TIMEOUT_MS = 15_000;
+const CATALOGUE_TTL_MS = 60 * 60 * 1000;
 
-let catalogue: Map<string, ModelInfo> | null = null;
+const catalogues = new LruCache<{ at: number; models: Map<string, ModelInfo> }>(200);
+
+/**
+ * OpenRouter's list is the same for everyone. Elsewhere it can depend on the
+ * account (fine-tuned models), so it is cached per key, by hash.
+ */
+function catalogueKey(provider: ModelProvider): string {
+  if (isOpenRouter(provider.baseUrl)) return provider.baseUrl;
+  return `${provider.baseUrl}\n${createHash("sha256").update(provider.apiKey).digest("hex")}`;
+}
 
 interface RawModel {
-  id: string;
-  context_length?: number;
-  supported_parameters?: string[];
+  id?: unknown;
+  context_length?: unknown;
+  /** Groq's and vLLM's names for the same thing. */
+  context_window?: unknown;
+  max_model_len?: unknown;
+  supported_parameters?: unknown;
 }
 
-export async function loadCatalogue(apiKey: string): Promise<Map<string, ModelInfo>> {
-  if (catalogue) return catalogue;
+function toModelInfo(raw: RawModel): ModelInfo | null {
+  if (typeof raw.id !== "string" || !raw.id) return null;
+  const params = Array.isArray(raw.supported_parameters)
+    ? raw.supported_parameters.filter((p): p is string => typeof p === "string")
+    : [];
+  const length = [raw.context_length, raw.context_window, raw.max_model_len].find(
+    (n): n is number => typeof n === "number" && n > 0,
+  );
+  return {
+    id: raw.id,
+    contextLength: length ?? DEFAULT_CONTEXT_LENGTH,
+    supportsStructuredOutputs: params.includes("structured_outputs"),
+    supportedParameters: params,
+  };
+}
 
-  const next = new Map<string, ModelInfo>();
-  let loaded = false;
+/** The provider's model list. Throws with the HTTP status first, like the SDK does. */
+export async function listModels(provider: ModelProvider): Promise<ModelInfo[]> {
+  const res = await (provider.fetch ?? fetch)(`${provider.baseUrl}/models`, {
+    headers: provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {},
+    signal: AbortSignal.timeout(CATALOGUE_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`${res.status} the model list could not be read`);
+  const body = (await res.json()) as { data?: unknown } | unknown[];
+  // Together returns a bare array; everyone else wraps it in `data`.
+  const rows = Array.isArray(body) ? body : body.data;
+  if (!Array.isArray(rows)) throw new Error("the provider returned no model list");
+  return (rows as RawModel[]).map(toModelInfo).filter((m) => m !== null);
+}
+
+export async function loadCatalogue(provider: ModelProvider): Promise<Map<string, ModelInfo>> {
+  const key = catalogueKey(provider);
+  const hit = catalogues.get(key);
+  if (hit && Date.now() - hit.at < CATALOGUE_TTL_MS) return hit.models;
   try {
-    const res = await fetch(`${OPENROUTER_BASE_URL}/models`, {
-      headers: { Authorization: `Bearer ${apiKey}` },
-      signal: AbortSignal.timeout(CATALOGUE_TIMEOUT_MS),
-    });
-    if (res.ok) {
-      loaded = true;
-      const body = (await res.json()) as { data?: RawModel[] };
-      for (const m of body.data ?? []) {
-        const params = m.supported_parameters ?? [];
-        next.set(m.id, {
-          id: m.id,
-          contextLength: m.context_length ?? DEFAULT_CONTEXT_LENGTH,
-          supportsStructuredOutputs: params.includes("structured_outputs"),
-          supportedParameters: params,
-        });
-      }
-    }
+    const models = new Map((await listModels(provider)).map((m) => [m.id, m]));
+    // Only a real answer is kept: a failed lookup (a bad key, a timeout) would
+    // otherwise pin conservative defaults for the next hour.
+    catalogues.set(key, { at: Date.now(), models });
+    return models;
   } catch {
     // A catalogue miss is not fatal -- fall back to conservative defaults.
+    return new Map();
   }
-
-  // Only memoize a real answer: a failed lookup (a bad key, a timeout) would
-  // otherwise pin conservative defaults for the life of a long-running process.
-  if (loaded) catalogue = next;
-  return next;
 }
 
-export async function getModelInfo(apiKey: string, modelId: string): Promise<ModelInfo> {
-  const all = await loadCatalogue(apiKey);
-  return (
-    all.get(modelId) ?? {
-      id: modelId,
-      contextLength: DEFAULT_CONTEXT_LENGTH,
-      supportsStructuredOutputs: true,
-      // Empty means the lookup failed, not that the model supports nothing.
-      supportedParameters: [],
-    }
-  );
+export async function getModelInfo(provider: ModelProvider, modelId: string): Promise<ModelInfo> {
+  const all = await loadCatalogue(provider);
+  const info = all.get(modelId) ?? {
+    id: modelId,
+    contextLength: DEFAULT_CONTEXT_LENGTH,
+    supportsStructuredOutputs: true,
+    // Empty means the lookup failed, not that the model supports nothing.
+    supportedParameters: [],
+  };
+  return provider.contextLength ? { ...info, contextLength: provider.contextLength } : info;
 }
 
-/** Test seam: drop the memoized catalogue. */
+/** Test seam: drop the memoized catalogues. */
 export function resetCatalogue(): void {
-  catalogue = null;
+  catalogues.clear();
 }
 
 /**

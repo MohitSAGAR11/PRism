@@ -2,11 +2,12 @@
 .env
 .env.*
 !.env.example
+*.pem
 
 # Dependencies and build output are rebuilt inside the image.
 node_modules
 dist
-dist-cli
+cli
 dist-server
 web/dist
 

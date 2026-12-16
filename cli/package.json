@@ -1,0 +1,33 @@
+{
+  "name": "prism-reviewer",
+  "version": "0.1.0",
+  "description": "AI code review for pull requests and local changes, with your own key and models. Every finding is checked by a second model before you see it.",
+  "type": "module",
+  "bin": {
+    "prism-reviewer": "dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "code-review",
+    "pull-request",
+    "cli",
+    "openrouter",
+    "openai",
+    "llm",
+    "git"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MohitSAGAR11/PRism.git",
+    "directory": "cli"
+  },
+  "homepage": "https://github.com/MohitSAGAR11/PRism#readme",
+  "scripts": {
+    "prepack": "npm --prefix .. run build:cli"
+  }
+}

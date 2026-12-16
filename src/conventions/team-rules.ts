@@ -1,5 +1,5 @@
 import { applyOverrides, dedupeRules, renderTeamRules, selectRules } from "./rules.js";
-import { installationScope, sourceScope } from "./scopes.js";
+import { installationScope } from "./scopes.js";
 import type { ConventionStore, TeamRule } from "./types.js";
 
 /**
@@ -29,7 +29,7 @@ export async function loadRuleView(
     Promise.all(
       (settings?.sources ?? []).map(async (source) => ({
         ...source,
-        rules: applyOverrides((await store.getLearned(sourceScope(installationId, source))).rules, disabled),
+        rules: applyOverrides((await store.getLearned(installationScope(installationId, source.repository))).rules, disabled),
       })),
     ),
   ]);

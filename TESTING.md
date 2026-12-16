@@ -312,12 +312,12 @@ must print **one** clear line and exit non-zero — never a stack trace.
 
 | Command | Expected |
 |---|---|
-| `npx tsx src/cli.ts --help` | usage on stdout, exit **0** |
-| `npx tsx src/cli.ts` | `missing pull request reference` |
-| `npx tsx src/cli.ts 'not-a-valid-ref'` | `Expected a pull request reference like "owner/repo#123"` |
-| `npx tsx src/cli.ts 'owner/repo#1' --severity nonsense` | `--severity must be one of low, medium, high, critical` |
-| `npx tsx src/cli.ts 'owner/repo#1' --bogus` | `unknown option --bogus` |
-| `OPENROUTER_API_KEY= npx tsx src/cli.ts 'a/b#1'` | `OPENROUTER_API_KEY is not set` |
+| `npm run cli -- --help` | usage on stdout, exit **0** |
+| `npm run cli -- frobnicate` | unknown command, with a hint to run `--help` |
+| `npm run review -- 'not-a-valid-ref'` | says what a pull request reference looks like |
+| `npm run review -- 'owner/repo#1' --severity nonsense` | lists the four severities |
+| `npm run review -- 'owner/repo#1' --bogus` | names the unknown option |
+| `prism-reviewer review`, with no key anywhere | `No API key yet. Run prism-reviewer init` |
 
 `--quiet` matters more than it looks: progress goes to stderr so stdout stays
 pipeable. `npm run review -- ... --quiet > review.md` should produce a clean file.

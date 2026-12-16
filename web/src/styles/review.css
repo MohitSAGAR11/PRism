@@ -1,0 +1,469 @@
+/* The live run: the spectral plate, its run log, and the tally strip. */
+
+.run {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 40px;
+}
+
+.plate,
+.runlog {
+  border: 1px solid var(--graphite);
+  border-radius: var(--radius-card);
+  background: var(--onyx);
+}
+
+.plate {
+  display: flex;
+  flex-direction: column;
+  min-height: 420px;
+  padding: 28px 30px 26px;
+}
+
+.plate-idle {
+  grid-column: 1 / -1;
+  justify-content: center;
+  gap: 26px;
+}
+
+.plate-hint {
+  max-width: 44ch;
+  color: var(--fog);
+}
+
+.plate-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.plate-ref {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: var(--mist);
+  font-size: 12.5px;
+}
+
+.plate-sha {
+  color: var(--steel);
+}
+
+.plate-title {
+  margin-top: 14px;
+  color: var(--white);
+  font-size: 1.375rem;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+/* ---- Spectrum: candidates as lines on a gilded continuum ---- */
+
+.spectrum {
+  --field: 150px;
+  --stroke: 118px;
+  margin-top: auto;
+  padding-top: 28px;
+}
+
+.spectrum-field {
+  position: relative;
+  height: var(--field);
+}
+
+.spectrum-band {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 6px;
+  border-radius: var(--pill);
+  background: var(--gilded-solid);
+  opacity: 0.55;
+  overflow: hidden;
+}
+
+.spectrum[data-empty] .spectrum-band {
+  opacity: 0.85;
+}
+
+.spectrum[data-scanning] .spectrum-band::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 22%;
+  background: linear-gradient(90deg, transparent, rgb(255 246 228 / 0.95), transparent);
+  animation: scan 1.9s var(--ease-in-out) infinite;
+}
+
+@keyframes scan {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(460%);
+  }
+}
+
+.spectrum-line {
+  --h: 1;
+  position: absolute;
+  bottom: 0;
+  width: 28px;
+  height: var(--field);
+  margin-left: -14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--copper);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.spectrum-line[data-status="pending"] {
+  --h: 0.62;
+  color: var(--mist);
+}
+
+.spectrum-line[data-status="refuted"] {
+  --h: 0.24;
+  color: var(--smoke);
+}
+
+.spectrum-letter {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  transform: translateY(calc((1 - var(--h)) * var(--stroke)));
+  transition: transform 640ms var(--ease-out);
+}
+
+.spectrum-stroke {
+  position: absolute;
+  left: 13px;
+  bottom: 6px;
+  width: 2px;
+  height: var(--stroke);
+  border-radius: 1px;
+  background: currentColor;
+  transform-origin: bottom;
+  transform: scaleY(var(--h));
+  transition:
+    transform 640ms var(--ease-out),
+    width var(--fast) ease;
+}
+
+.spectrum-line[data-status="survived"] .spectrum-stroke {
+  background: linear-gradient(to top, rgb(174 147 87), rgb(255 240 204));
+}
+
+.spectrum-ghost {
+  position: absolute;
+  left: 13px;
+  bottom: 6px;
+  height: var(--stroke);
+  border-left: 1px dotted var(--slate);
+  opacity: 0;
+  transition: opacity 400ms ease 200ms;
+}
+
+.spectrum-line[data-status="refuted"] .spectrum-ghost {
+  opacity: 1;
+}
+
+.spectrum-foot {
+  position: absolute;
+  left: 10px;
+  bottom: -3px;
+  width: 8px;
+  height: 12px;
+  border-radius: var(--pill);
+  background: var(--sev);
+  box-shadow: 0 0 0 2px var(--onyx);
+}
+
+.spectrum-line[data-status="pending"] .spectrum-stroke {
+  animation: breathe 1.4s ease-in-out infinite;
+}
+
+.spectrum-line[data-status="refuted"] .spectrum-letter {
+  color: var(--fog);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+  text-decoration-color: var(--steel);
+}
+
+.spectrum-line[data-status="refuted"] .spectrum-foot {
+  background: var(--slate);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .spectrum-line:hover .spectrum-stroke {
+    width: 3px;
+  }
+  .spectrum-line:hover {
+    color: var(--white);
+  }
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.spectrum-scale {
+  position: relative;
+  height: 30px;
+  margin-top: 8px;
+  color: var(--steel);
+  font-size: 12px;
+}
+
+.spectrum-segment {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  padding-left: 6px;
+  border-left: 1px solid var(--graphite);
+}
+
+.spectrum-segment:first-child {
+  border-left-color: transparent;
+}
+
+.spectrum-tick {
+  display: block;
+  height: 6px;
+}
+
+.spectrum-file {
+  display: block;
+  overflow: hidden;
+  font-family: var(--mono);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.spectrum-file-idle {
+  padding-top: 6px;
+  font-family: var(--sans);
+  font-size: 13px;
+}
+
+.verdict {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 22px;
+}
+
+.verdict-figure {
+  color: var(--white);
+  font-size: clamp(2.75rem, 2rem + 2.4vw, 4rem);
+  line-height: 1;
+}
+
+.verdict-caption {
+  max-width: 30ch;
+  color: var(--fog);
+}
+
+/* ---- Run log: a ledger column of stages ---- */
+
+.runlog {
+  padding: 24px 24px 20px;
+}
+
+.runlog-title {
+  color: var(--fog);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.runlog-list {
+  position: relative;
+  margin-top: 16px;
+}
+
+.runlog-list::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 12px;
+  bottom: 12px;
+  width: 1px;
+  background: var(--graphite);
+}
+
+.runlog-list li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 7px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  min-height: 36px;
+  font-size: 14px;
+}
+
+.runlog-node {
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--smoke);
+  border-radius: 50%;
+  background: var(--onyx);
+}
+
+.runlog-list li[data-key="done"] .runlog-node {
+  border-color: var(--copper);
+  background: var(--copper);
+}
+
+.runlog-label {
+  color: var(--mist);
+}
+
+.runlog-list li[data-key="done"] .runlog-label {
+  color: var(--white);
+}
+
+.runlog-at {
+  color: var(--steel);
+  font-size: 11.5px;
+}
+
+.runlog-live .runlog-node {
+  border-color: var(--copper);
+}
+
+.runlog-pulse {
+  display: block;
+  width: 64px;
+  height: 2px;
+  border-radius: var(--pill);
+  background: linear-gradient(90deg, var(--copper) 0 30%, var(--graphite) 30% 100%);
+  background-size: 200% 100%;
+  animation: pulse-run 1.3s linear infinite;
+}
+
+@keyframes pulse-run {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+.runlog-empty {
+  margin-top: 14px;
+  color: var(--steel);
+  font-size: 14px;
+}
+
+/* ---- Tally: four figures on one hairline strip ---- */
+
+.tally {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--graphite);
+  border-radius: var(--radius-card);
+}
+
+.tally-cell {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 20px 24px 18px;
+}
+
+.tally-cell + .tally-cell {
+  border-left: 1px solid var(--graphite);
+}
+
+.tally-cell dt {
+  color: var(--fog);
+  font-size: 13px;
+}
+
+.tally-cell dd {
+  color: var(--white);
+  font-size: 2.25rem;
+  line-height: 1;
+}
+
+.tally-cell[data-tone="copper"] dd {
+  color: var(--copper);
+}
+
+/* ---- Errors ---- */
+
+.error-panel {
+  margin-top: 26px;
+  padding: 22px 24px;
+  border: 1px solid rgb(224 128 111 / 0.35);
+  border-radius: var(--radius-card);
+  background: rgb(224 128 111 / 0.05);
+}
+
+.error-panel[data-code="invalid_url"],
+.error-panel[data-code="private_repo"],
+.error-panel[data-code="too_large"],
+.error-panel[data-code="rate_limited"],
+.error-panel[data-code="busy"] {
+  border-color: var(--slate);
+  background: var(--carbon);
+}
+
+.error-title {
+  color: var(--white);
+  font-family: var(--serif);
+  font-size: 1.75rem;
+  letter-spacing: 0.01em;
+  line-height: 1.15;
+}
+
+.error-message {
+  max-width: 58ch;
+  margin-top: 10px;
+  color: var(--mist);
+}
+
+.error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+@media (max-width: 860px) {
+  .run {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .plate {
+    min-height: 0;
+    padding: 22px 20px;
+  }
+  .tally {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tally-cell:nth-child(3) {
+    border-left: 0;
+  }
+  .tally-cell:nth-child(n + 3) {
+    border-top: 1px solid var(--graphite);
+  }
+}

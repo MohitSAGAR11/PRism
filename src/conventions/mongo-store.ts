@@ -10,6 +10,7 @@ import {
   type ConventionStore,
   type CustomRulePatch,
   type LearnedState,
+  type PublicSource,
   type RepoSettings,
   type RuleInput,
   type TeamRule,
@@ -212,16 +213,21 @@ export class MongoConventionStore implements ConventionStore {
     }
   }
 
-  async listPublicSources(): Promise<string[]> {
+  async listPublicSources(): Promise<PublicSource[]> {
     const rows = await this.settings
-      .aggregate<{ _id: string; repository: string }>([
+      .aggregate<{ _id: { installationId: number }; repository: string }>([
         { $unwind: "$sources" },
         { $match: { "sources.visibility": "public" } },
-        { $group: { _id: { $toLower: "$sources.repository" }, repository: { $first: "$sources.repository" } } },
+        {
+          $group: {
+            _id: { installationId: "$installationId", key: { $toLower: "$sources.repository" } },
+            repository: { $first: "$sources.repository" },
+          },
+        },
         { $sort: { _id: 1 } },
       ])
       .toArray();
-    return rows.map((r) => r.repository);
+    return rows.map((r) => ({ installationId: r._id.installationId, repository: r.repository }));
   }
 
   async deleteInstallation(installationId: number): Promise<void> {

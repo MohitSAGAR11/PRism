@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolveRequestShape, schemaInstruction } from "../src/llm/complete.js";
+import { openRouter } from "../src/llm/provider.js";
 import {
   getModelInfo,
   needsExplicitCacheControl,
@@ -108,7 +109,7 @@ describe("resolveRequestShape", () => {
     seedCatalogue([
       { id: "stealth/ox-alpha", context_length: 1_048_576, supported_parameters: OX_ALPHA_PARAMS },
     ]);
-    expect(await resolveRequestShape("k", "stealth/ox-alpha")).toEqual({
+    expect(await resolveRequestShape(openRouter("k"), "stealth/ox-alpha")).toEqual({
       mode: "json_object",
       sendReasoningEffort: true,
     });
@@ -122,7 +123,7 @@ describe("resolveRequestShape", () => {
         supported_parameters: LAGUNA_PARAMS,
       },
     ]);
-    expect(await resolveRequestShape("k", "poolside/laguna-s-2.1:free")).toEqual({
+    expect(await resolveRequestShape(openRouter("k"), "poolside/laguna-s-2.1:free")).toEqual({
       mode: "prompt_only",
       sendReasoningEffort: false,
     });
@@ -139,7 +140,7 @@ describe("resolveRequestShape", () => {
       },
       { id: "poolside/laguna-s-2.1:free", supported_parameters: LAGUNA_PARAMS },
     ]);
-    expect(await resolveRequestShape("k", "good/strict", ["poolside/laguna-s-2.1:free"])).toEqual({
+    expect(await resolveRequestShape(openRouter("k"), "good/strict", ["poolside/laguna-s-2.1:free"])).toEqual({
       mode: "prompt_only",
       sendReasoningEffort: false,
     });
@@ -150,7 +151,7 @@ describe("resolveRequestShape", () => {
       { id: "a/one", supported_parameters: ["structured_outputs", "reasoning_effort"] },
       { id: "b/two", supported_parameters: ["structured_outputs", "reasoning_effort"] },
     ]);
-    expect(await resolveRequestShape("k", "a/one", ["b/two"])).toEqual({
+    expect(await resolveRequestShape(openRouter("k"), "a/one", ["b/two"])).toEqual({
       mode: "json_schema",
       sendReasoningEffort: true,
     });
@@ -160,7 +161,7 @@ describe("resolveRequestShape", () => {
 describe("getModelInfo", () => {
   it("reads the real context length so the budget follows the model", async () => {
     seedCatalogue([{ id: "stealth/ox-alpha", context_length: 1_048_576 }]);
-    const found = await getModelInfo("k", "stealth/ox-alpha");
+    const found = await getModelInfo(openRouter("k"), "stealth/ox-alpha");
     expect(found.contextLength).toBe(1_048_576);
   });
 
@@ -172,7 +173,7 @@ describe("getModelInfo", () => {
         throw new Error("network down");
       }),
     );
-    const found = await getModelInfo("k", "anything/at-all");
+    const found = await getModelInfo(openRouter("k"), "anything/at-all");
     expect(found.contextLength).toBe(128_000);
     expect(found.supportedParameters).toEqual([]);
   });

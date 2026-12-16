@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DEFAULT_CONFIG } from "../config.js";
+import { MIN_SECRET_LENGTH } from "../account/crypto.js";
 
 /**
  * Environment for "GitHub App mode": the always-on backend that receives
@@ -48,15 +48,16 @@ const AppEnvSchema = z.object({
     .optional()
     .transform((v) => v?.trim() || "prism"),
 
-  OPENROUTER_API_KEY: z.string().min(1, "is required in App mode"),
-  APP_MODEL: z
-    .string()
-    .optional()
-    .transform((v) => v?.trim() || DEFAULT_CONFIG.model),
-  APP_VERIFY_MODEL: z
-    .string()
-    .optional()
-    .transform((v) => v?.trim() || DEFAULT_CONFIG.verifyModel),
+  // Encrypts the API keys people save. Changing it makes every saved key
+  // unreadable, so each account would have to enter theirs again.
+  ENCRYPTION_KEY: optionalText.pipe(
+    z.string().min(MIN_SECRET_LENGTH, `must be at least ${MIN_SECRET_LENGTH} characters`).optional(),
+  ),
+
+  // This server's own address, for the setup link in pull request comments.
+  // Render sets RENDER_EXTERNAL_URL by itself.
+  PUBLIC_URL: optionalText.pipe(z.string().url("must be a URL").optional()),
+  RENDER_EXTERNAL_URL: optionalText,
 
   // Read-only token for public convention sources. Anonymous (60 req/h) without it.
   GITHUB_TOKEN: optionalText,
@@ -64,6 +65,7 @@ const AppEnvSchema = z.object({
   MAX_CONCURRENT_APP_REVIEWS: positiveInt(2),
   MAX_TEAM_RULES: positiveInt(40),
   APP_REVIEW_TIMEOUT_SEC: positiveInt(600),
+  APP_REVIEWS_PER_DAY: positiveInt(100),
 });
 
 export interface AppEnv {
@@ -78,13 +80,15 @@ export interface AppEnv {
   } | null;
   mongoUrl?: string;
   mongoDb: string;
-  openRouterKey: string;
-  model: string;
-  verifyModel: string;
+  encryptionKey?: string;
+  /** Origin only, no trailing slash. */
+  publicUrl?: string;
   publicToken?: string;
   maxConcurrentReviews: number;
   maxTeamRules: number;
   reviewTimeoutMs: number;
+  /** Per installation: its key pays, and strangers can open pull requests. */
+  reviewsPerDay: number;
 }
 
 /**
@@ -126,6 +130,14 @@ export function loadAppEnv(
     );
   }
 
+  if (e.MONGODB_URL && !e.ENCRYPTION_KEY) {
+    throw new Error(
+      "ENCRYPTION_KEY is required with MONGODB_URL: it encrypts the API keys people save. " +
+        "Generate one with `openssl rand -hex 32`.",
+    );
+  }
+  const publicUrl = e.PUBLIC_URL ?? e.RENDER_EXTERNAL_URL ?? e.OAUTH_REDIRECT_URI;
+
   return {
     appId: e.GITHUB_APP_ID,
     privateKey: normalizePrivateKey(e.GITHUB_APP_PRIVATE_KEY),
@@ -143,12 +155,12 @@ export function loadAppEnv(
         : null,
     ...(e.MONGODB_URL ? { mongoUrl: e.MONGODB_URL } : {}),
     mongoDb: e.MONGODB_DB,
-    openRouterKey: e.OPENROUTER_API_KEY,
-    model: e.APP_MODEL,
-    verifyModel: e.APP_VERIFY_MODEL,
+    ...(e.ENCRYPTION_KEY ? { encryptionKey: e.ENCRYPTION_KEY } : {}),
+    ...(publicUrl ? { publicUrl: new URL(publicUrl).origin } : {}),
     ...(e.GITHUB_TOKEN ? { publicToken: e.GITHUB_TOKEN } : {}),
     maxConcurrentReviews: e.MAX_CONCURRENT_APP_REVIEWS,
     maxTeamRules: e.MAX_TEAM_RULES,
     reviewTimeoutMs: e.APP_REVIEW_TIMEOUT_SEC * 1000,
+    reviewsPerDay: e.APP_REVIEWS_PER_DAY,
   };
 }

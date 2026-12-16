@@ -21,6 +21,7 @@ import { readFileSync } from "node:fs";
 import type { Category } from "./config.js";
 import { createOctokit, parsePullRef } from "./github/client.js";
 import { createClient, formatUsage, addUsage, ZERO_USAGE, type Usage } from "./llm/client.js";
+import { openRouter } from "./llm/provider.js";
 import { run } from "./review/run.js";
 import { loadEnvFile } from "./util/env.js";
 
@@ -69,7 +70,7 @@ async function scoreModel(
   openRouterKey: string,
 ): Promise<Score> {
   const gh = createOctokit(githubToken());
-  const client = createClient(openRouterKey);
+  const client = createClient(openRouter(openRouterKey));
 
   let matched = 0;
   let extra = 0;
@@ -81,7 +82,7 @@ async function scoreModel(
     const result = await run({
       gh,
       client,
-      openRouterKey,
+      provider: openRouter(openRouterKey),
       ref: { owner, repo },
       pull,
       // No --models means "use the resolved config", so pass no override at

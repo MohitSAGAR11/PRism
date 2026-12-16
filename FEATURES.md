@@ -18,9 +18,9 @@ Twenty-three features across `src/`, `scripts/` and `.github/`.
 
 ## Two ways to run it
 
-Both entry points converge on the same function — `run()` in
-`src/review/run.ts`. The only differences are where configuration comes from and
-whether writing is the default.
+Both entry points converge on `src/review/run.ts`, and so does the hosted
+[GitHub App](README.md#github-app). The only differences are where configuration
+comes from and whether writing is the default.
 
 ### 1. Automatic review on every push to a PR
 
@@ -31,42 +31,18 @@ reads the diff through the GitHub API, reviews it, and leaves inline comments
 plus one summary comment. It never approves and never requests changes —
 comment-only, by design.
 
-**How to use it.** Add `OPENROUTER_API_KEY` as a repository secret, then commit:
-
-```yaml
-# .github/workflows/review.yml
-name: AI review
-on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
-
-permissions:
-  contents: read        # never `write`
-  pull-requests: write
-
-concurrency:
-  group: ai-review-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
-jobs:
-  review:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4   # no `ref:` -- see Security
-      - uses: your-org/pr-reviewer@v1
-        with:
-          openrouter-api-key: ${{ secrets.OPENROUTER_API_KEY }}
-          github-token: ${{ github.token }}
-```
+**How to use it.** See [README, "GitHub Action"](README.md#github-action) for the
+workflow, or let `prism-reviewer setup` write it.
 
 **The flow, end to end.**
 
 1. GitHub fires the event and loads `dist/index.js` — no install, no build step
    (see feature 20).
 2. `main()` reads inputs, resolves the PR number from the event payload (or the
-   `pull-number` input), and builds an Octokit client and an OpenRouter client.
+   `pull-number` input), and builds an Octokit client and a model client.
 3. `run()` fetches PR metadata: title, body, base and head SHA, author, fork flag.
-4. It reads `.github/ai-review.yml` *at the head SHA* and layers Action inputs
+4. It reads `.github/ai-review.yml` (from the base branch, except under a plain
+   `pull_request` trigger) and layers Action inputs
    over it (feature 3).
 5. Changed files are listed and paginated, each patch parsed into hunks and
    commentable line numbers (feature 5), then filtered (feature 4).
@@ -86,24 +62,23 @@ jobs:
 |---|---|
 | `findings` | Inline + summary-only findings that passed the bar |
 | `inline-comments` | How many landed on a line |
-| `cost-usd` | Real spend, as OpenRouter reported it |
+| `cost-usd` | Real spend as OpenRouter reported it; empty for other providers |
 | `models` | Which models actually served — a fallback shows up here |
 
 > **Zero-cost case.** Filtering happens before any model call, so a lockfile-only
 > PR costs exactly nothing: `run()` short-circuits at zero reviewable files and
 > renders a "no issues" summary without a single request.
 
-### 2. Local CLI — review a real PR from your terminal
+### 2. Command line: a pull request or your local changes
 
-**Files:** `src/cli.ts`, `src/util/env.ts`
+**Files:** `src/cli/` (`bin.ts` is the npm package, `dev.ts` the same from source)
 
-The same pipeline against any PR you can read, printed to stdout. It exists for
-iterating on prompts and models, so it is **dry-run by default**: iterating
-against a real PR should not spam the thread.
+The same pipeline, printed to the terminal. Without a pull request it reviews
+your local changes, read from git instead of GitHub. With one it is **dry-run by
+default**: iterating against a real PR should not spam the thread.
 
 ```bash
-cp .env.example .env      # put your OpenRouter key in it
-
+npm run review                                     # local changes
 npm run review -- 'owner/repo#123'                 # dry run -> stdout
 npm run review -- 'owner/repo#123' --post          # actually comment
 npm run review -- 'owner/repo#123' --model x --severity high
@@ -112,17 +87,16 @@ npm run review -- 'owner/repo#123' --verify-model y --max-inline 5 --quiet
 
 **The flow.**
 
-1. `loadEnvFile()` reads `.env` — a real environment variable always wins, and a
-   blank `GITHUB_TOKEN=` line is skipped rather than set to `""`.
-2. Arguments are parsed; an unknown flag is an error, not a silent ignore.
-3. The GitHub token comes from `GITHUB_TOKEN`/`GH_TOKEN`, or else it shells out
-   to `gh auth token` and reuses your `gh auth login` session.
-4. `owner/repo#123` is parsed by `parsePullRef()`; anything else fails
-   immediately with the expected form.
-5. `run()` executes with `dryRun: !--post`; progress lines go to stderr, the
-   rendered review to stdout.
-6. The last stderr line reports posted-or-dry, token/cost usage, and which
-   models served.
+1. Arguments are parsed; an unknown flag is an error, not a silent ignore.
+2. The provider, key and models come from flags, then `PRISM_*` variables, then
+   what `prism-reviewer init` saved, then `OPENROUTER_API_KEY`. A saved key is
+   only used with the address it was saved for. (`npm run` also loads `.env`.)
+3. For a pull request, the GitHub token comes from `GITHUB_TOKEN`/`GH_TOKEN`, or
+   else from `gh auth token`.
+4. The source is built: `pullRequestSource()` or `localSource()`. Local reviews
+   skip files that usually hold secrets, and say so.
+5. `reviewSource()` runs both passes; `run()` adds posting when `--post` is set.
+   Progress goes to stderr, the review to stdout.
 
 > **Piping works.** Findings go to stdout and progress to stderr, so
 > `npm run review -- 'o/r#1' > review.txt` keeps a clean file. Posting needs the

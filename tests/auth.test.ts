@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
+import { repoSetFingerprint } from "../src/account/access.js";
 import { GitHubOAuth, type OAuthClient } from "../src/auth/oauth.js";
 import { mountAuth } from "../src/auth/routes.js";
 import { readSession, SESSION_COOKIE, STATE_COOKIE, writeSession } from "../src/auth/session.js";
@@ -10,7 +11,7 @@ function fakeOAuth(over: Partial<OAuthClient> = {}): OAuthClient {
   return {
     authorizeUrl: (state) => `https://github.com/login/oauth/authorize?state=${state}`,
     exchangeCode: vi.fn(async () => "user-token"),
-    identify: vi.fn(async () => ({ userId: 1, login: "octocat", installationIds: [11, 12], repoIds: [5] })),
+    identify: vi.fn(async () => ({ userId: 1, login: "octocat", installationIds: [11, 12], repoIds: [5], adminOf: {} })),
     ...over,
   };
 }
@@ -59,24 +60,34 @@ describe("sign-in flow", () => {
     expect(oauth.exchangeCode).not.toHaveBeenCalled();
   });
 
-  it("allows the stateless install-time redirect only with setup_action", async () => {
-    const { app } = setup();
-    const ok = await app.request("/api/auth/github/callback?code=c&installation_id=11&setup_action=install");
-    expect(ok.headers.get("location")).toBe("/setup?installation_id=11");
-    const bad = await app.request("/api/auth/github/callback?code=c");
-    expect(bad.headers.get("location")).toContain("auth_error=");
+  it("never accepts the code of a link that has no state, even after an install", async () => {
+    const { app, oauth } = setup();
+    const res = await app.request("/api/auth/github/callback?code=c&installation_id=11&setup_action=install");
+    // Anyone can write such a link with their own code in it. Start over instead.
+    expect(res.headers.get("location")).toBe("/api/auth/github/login?installation_id=11");
+    expect(oauth.exchangeCode).not.toHaveBeenCalled();
+    expect(cookiesOf(res)).not.toContain(`${SESSION_COOKIE}=`);
+
+    const bare = await app.request("/api/auth/github/callback?code=c");
+    expect(bare.headers.get("location")).toContain("auth_error=");
   });
 
-  it("does not echo an installation the user cannot access", async () => {
+  async function signIn(app: Hono, query: string) {
+    const login = await app.request(`/api/auth/github/login${query}`);
+    const state = new URL(login.headers.get("location")!).searchParams.get("state");
+    return app.request(`/api/auth/github/callback?code=c&state=${state}`, { headers: { cookie: cookiesOf(login) } });
+  }
+
+  it("returns to the installation that sign-in started from, if the user can manage it", async () => {
     const { app } = setup();
-    const res = await app.request("/api/auth/github/callback?code=c&installation_id=999&setup_action=install");
-    expect(res.headers.get("location")).toBe("/setup");
+    expect((await signIn(app, "?installation_id=11")).headers.get("location")).toBe("/setup?installation_id=11");
+    expect((await signIn(app, "?installation_id=999")).headers.get("location")).toBe("/setup");
+    expect((await signIn(app, "?installation_id=//evil")).headers.get("location")).toBe("/setup");
   });
 
   it("reports GitHub failures as a redirect, not a 500", async () => {
     const { app } = setup(fakeOAuth({ exchangeCode: async () => Promise.reject(new Error("bad_verification_code")) }));
-    const res = await app.request("/api/auth/github/callback?code=c&setup_action=install");
-    expect(res.headers.get("location")).toContain("auth_error=");
+    expect((await signIn(app, "")).headers.get("location")).toContain("auth_error=");
   });
 
   it("logout clears the session cookie", async () => {
@@ -179,7 +190,7 @@ describe("GitHubOAuth", () => {
     try {
       const who = await new GitHubOAuth("id", "secret").identify("ghu_x");
       // Installation 2 is visible, but the user cannot manage anything in it.
-      expect(who).toEqual({ userId: 9, login: "alice", installationIds: [1], repoIds: [11, 12] });
+      expect(who).toEqual({ userId: 9, login: "alice", installationIds: [1], repoIds: [11, 12], adminOf: { "1": repoSetFingerprint([12]) } });
     } finally {
       vi.unstubAllGlobals();
     }

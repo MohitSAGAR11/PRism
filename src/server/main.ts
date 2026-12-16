@@ -19,6 +19,7 @@ import { loadAppEnv } from "../app/env.js";
 import type { Config } from "../config.js";
 import { createOctokit } from "../github/client.js";
 import { createClient } from "../llm/client.js";
+import { openRouter } from "../llm/provider.js";
 import { run } from "../review/run.js";
 import { boundFetch } from "../util/abort.js";
 import { loadEnvFile } from "../util/env.js";
@@ -111,7 +112,7 @@ async function main(): Promise<void> {
     github,
     createGitHub: (signal) => makeReadOnly(createOctokit(githubToken, { quiet: true, fetch: boundFetch(signal) })),
     createModelClient: (apiKey, signal) =>
-      createClient(apiKey, { fetch: boundFetch(signal), maxRetries: 1, timeout: 120_000 }),
+      createClient(openRouter(apiKey), { fetch: boundFetch(signal), maxRetries: 1, timeout: 120_000 }),
     runReview: run,
     log,
   });
@@ -136,7 +137,7 @@ async function main(): Promise<void> {
     samples: () =>
       SAMPLES.map((s) => ({ ...s, cached: seededRefs.has(sampleRef(s.url) ?? "") })),
     mountStatic: mountWeb(resolve(strEnv("WEB_DIST", "web/dist"))),
-    ...(appMode ? { mountApi: (a: Hono) => appMode.mount(a) } : {}),
+    ...(appMode ? { installUrl: appMode.installUrl, mountApi: (a: Hono) => appMode.mount(a) } : {}),
   });
 
   const server = serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }, (info) => {

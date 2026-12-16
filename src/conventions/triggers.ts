@@ -1,7 +1,7 @@
 import type { GitHubAppApi } from "../github/app-auth.js";
 import type { GitHubClient } from "../github/client.js";
-import type { ConventionLearner, LearnOutcome } from "./learner.js";
-import { installationScope, publicScope } from "./scopes.js";
+import type { ConventionLearner, ExtractRules, LearnOutcome } from "./learner.js";
+import { installationScope } from "./scopes.js";
 import type { ConventionSource, ConventionStore } from "./types.js";
 
 /**
@@ -20,14 +20,17 @@ import type { ConventionSource, ConventionStore } from "./types.js";
  *
  * The 10-minute window treats a burst of merges as one run; merges skipped by
  * it are still among the last 10 merged PRs next time, so nothing is lost.
+ *
+ * Every run is billed to the installation it is for. One without an API key
+ * learns nothing until a key is added.
  */
 
 export const TARGET_COOLDOWN_MS = 10 * 60 * 1000;
 export const SOURCE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** Each install-time run is a model call; the rest learn on first merge or setup. */
 export const MAX_REPOS_LEARNED_ON_INSTALL = 10;
-/** Full runs per scheduled check; anonymous GitHub allows 60 requests an hour. */
-export const MAX_SCHEDULED_RUNS = 3;
+/** Full runs per scheduled check: about 11 requests each on the shared GitHub token. */
+export const MAX_SCHEDULED_RUNS = 20;
 
 export interface TriggerDeps {
   learner: ConventionLearner;
@@ -35,6 +38,8 @@ export interface TriggerDeps {
   store: ConventionStore;
   /** Read-only client for public sources: GITHUB_TOKEN, or anonymous. */
   publicReader: GitHubClient;
+  /** The installation's own model, or null when it has no API key. */
+  extractorFor: (installationId: number) => Promise<ExtractRules | null>;
   log: (entry: Record<string, unknown>) => void;
 }
 
@@ -82,13 +87,10 @@ export class LearningTriggers {
    */
   async refreshPublicSources(): Promise<void> {
     let fullRuns = 0;
-    for (const repository of await this.deps.store.listPublicSources()) {
+    for (const { installationId, repository } of await this.deps.store.listPublicSources()) {
       if (fullRuns >= MAX_SCHEDULED_RUNS) break;
       const outcome = await this.safely(repository, () =>
-        this.deps.learner.learnIfStale(
-          { scope: publicScope(repository), ref: splitName(repository), gh: this.deps.publicReader },
-          SOURCE_MAX_AGE_MS,
-        ),
+        this.learn(installationId, repository, this.deps.publicReader, SOURCE_MAX_AGE_MS),
       );
       if (outcome === null || outcome.status === "learned") fullRuns += 1;
     }
@@ -101,10 +103,7 @@ export class LearningTriggers {
   private async learnTargetOutcome(installationId: number, repository: string, maxAgeMs: number): Promise<LearnOutcome> {
     const outcome = await this.safely(repository, async () => {
       const gh = await this.deps.github.installationClient(installationId);
-      return this.deps.learner.learnIfStale(
-        { scope: installationScope(installationId, repository), ref: splitName(repository), gh },
-        maxAgeMs,
-      );
+      return this.learn(installationId, repository, gh, maxAgeMs);
     });
     if (!outcome) throw new Error(`Learning failed for ${repository}; see the server log.`);
     return outcome;
@@ -112,18 +111,26 @@ export class LearningTriggers {
 
   private async learnSource(installationId: number, source: ConventionSource, maxAgeMs: number): Promise<void> {
     await this.safely(source.repository, async () => {
-      if (source.visibility === "public") {
-        return this.deps.learner.learnIfStale(
-          { scope: publicScope(source.repository), ref: splitName(source.repository), gh: this.deps.publicReader },
-          maxAgeMs,
-        );
-      }
-      const gh = await this.deps.github.installationClient(installationId);
-      return this.deps.learner.learnIfStale(
-        { scope: installationScope(installationId, source.repository), ref: splitName(source.repository), gh },
-        maxAgeMs,
-      );
+      const gh =
+        source.visibility === "public"
+          ? this.deps.publicReader
+          : await this.deps.github.installationClient(installationId);
+      return this.learn(installationId, source.repository, gh, maxAgeMs);
     });
+  }
+
+  private async learn(
+    installationId: number,
+    repository: string,
+    gh: GitHubClient,
+    maxAgeMs: number,
+  ): Promise<LearnOutcome> {
+    const extractRules = await this.deps.extractorFor(installationId);
+    if (!extractRules) return { status: "skipped", reason: "no API key has been added yet" };
+    return this.deps.learner.learnIfStale(
+      { scope: installationScope(installationId, repository), ref: splitName(repository), gh, extractRules },
+      maxAgeMs,
+    );
   }
 
   /** One repository failing must not stop the others; log and return null. */

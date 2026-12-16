@@ -1,9 +1,12 @@
 import type OpenAI from "openai";
+import type { AccountService } from "../account/service.js";
 import type { GitHubAppApi } from "../github/app-auth.js";
-import { clearFailure, describeFailure, reportFailure } from "../github/failure.js";
+import { clearFailure, describeFailure, putStatusComment, reportFailure, setupBody } from "../github/failure.js";
+import type { ModelProvider } from "../llm/provider.js";
 import type { RunOptions, RunResult } from "../review/run.js";
 import { teamRulesForReview } from "../conventions/team-rules.js";
 import type { ConventionStore } from "../conventions/types.js";
+import type { SlidingWindowLimiter } from "../server/limits.js";
 import { boundFetch } from "../util/abort.js";
 import type { WebhookTask } from "./webhook.js";
 
@@ -12,13 +15,16 @@ export type ReviewTask = Extract<WebhookTask, { kind: "review" }>;
 export interface ReviewJobDeps {
   github: GitHubAppApi;
   store: ConventionStore;
-  /** OpenRouter client bound to the job's signal. */
-  createModelClient: (signal: AbortSignal) => OpenAI;
+  /** Whose key and models to use: the installation's own. */
+  accounts: Pick<AccountService, "models">;
+  /** Reviews per installation per day. */
+  dailyLimit: SlidingWindowLimiter;
+  /** For the setup link when an installation has no key. */
+  publicUrl?: string;
+  /** Client bound to the job's signal. */
+  createModelClient: (provider: ModelProvider, signal: AbortSignal) => OpenAI;
   /** `run` from review/run.ts; injected so tests can fake the whole pipeline. */
   runReview: (opts: RunOptions) => Promise<RunResult>;
-  openRouterKey: string;
-  model: string;
-  verifyModel: string;
   maxTeamRules: number;
   /** Hard stop for one review. */
   timeoutMs: number;
@@ -27,8 +33,9 @@ export interface ReviewJobDeps {
 
 /**
  * One webhook review, end to end:
- *   installation token -> team rules from the DB -> the existing two-pass
- *   pipeline with posting on -> clear any old failure comment.
+ *   installation token -> the installation's key and models -> team rules from
+ *   the DB -> the two-pass pipeline with posting on -> clear any old failure comment.
+ * Without a key it posts a setup link instead, and calls no model.
  * On failure (not supersession) it posts/updates the failure comment and rethrows.
  */
 export async function reviewPullRequest(deps: ReviewJobDeps, task: ReviewTask, queueSignal: AbortSignal): Promise<void> {
@@ -39,17 +46,31 @@ export async function reviewPullRequest(deps: ReviewJobDeps, task: ReviewTask, q
   const gh = await deps.github.installationClient(task.installationId, { fetch: boundFetch(signal) });
 
   try {
+    const account = await deps.accounts.models(task.installationId);
+    if (!account) {
+      await putStatusComment(gh, ref, task.pull, setupBody(task.installationId, deps.publicUrl));
+      deps.log({ msg: "review.needs_setup", repo: task.repository, pull: task.pull });
+      return;
+    }
+    if (!deps.dailyLimit.take(String(task.installationId)).ok) {
+      const reason = `this account reached its limit of ${deps.dailyLimit.limit} reviews in 24 hours.`;
+      await reportFailure(gh, ref, task.pull, task.headSha, reason);
+      deps.log({ msg: "review.daily_limit", repo: task.repository, pull: task.pull });
+      return;
+    }
+
     const teamRules = await teamRulesForReview(deps.store, task.installationId, task.repository, deps.maxTeamRules);
     const result = await deps.runReview({
       gh,
-      client: deps.createModelClient(signal),
-      openRouterKey: deps.openRouterKey,
+      client: deps.createModelClient(account.provider, signal),
+      provider: account.provider,
       ref,
       pull: task.pull,
-      // The server pays for the model, so it picks it. Everything else
-      // (severity bar, ignored paths, focus) still comes from the repo's
-      // .github/ai-review.yml.
-      inputs: { model: deps.model, verifyModel: deps.verifyModel, fallbackModels: [] },
+      // The models chosen with the key win over the repo's file. Everything
+      // else (severity bar, ignored paths, focus) comes from
+      // .github/ai-review.yml on the base branch.
+      inputs: { model: account.model, verifyModel: account.verifyModel, fallbackModels: [] },
+      configFromBase: true,
       dryRun: false,
       teamRules,
       log: (message) => deps.log({ msg: "review.progress", repo: task.repository, pull: task.pull, detail: message }),

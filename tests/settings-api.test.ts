@@ -1,5 +1,8 @@
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
+import { SecretBox } from "../src/account/crypto.js";
+import { AccountService } from "../src/account/service.js";
+import { MemoryAccountStore } from "../src/account/store.js";
 import { settingsRoutes } from "../src/api/settings.js";
 import { writeSession } from "../src/auth/session.js";
 import { MemoryConventionStore } from "../src/conventions/memory-store.js";
@@ -16,6 +19,7 @@ const BASE = "/api/settings/installations/1/repos/Octo/App";
 
 async function setup() {
   const store = new MemoryConventionStore();
+  const accounts = new AccountService(new MemoryAccountStore(), new SecretBox("k".repeat(32)), fetch);
   const github = new FakeGitHubApp({
     1: [
       { id: 101, fullName: "octo/app", private: true },
@@ -43,6 +47,10 @@ async function setup() {
       store,
       triggers: triggers as unknown as LearningTriggers,
       publicReader: fakeGitHub(reader),
+      accounts,
+      listModels: async () => [],
+      checkModels: async () => ({ ok: true }),
+      reviewsPerDay: 100,
       sessionSecret: SECRET,
       log: () => {},
     }),

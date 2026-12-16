@@ -63,6 +63,13 @@ export class GitHubApp implements GitHubAppApi {
         return createOctokit(token, { quiet: true });
     }
 
+    /** The page where anyone can install this App on their repositories. */
+    async installUrl(): Promise<string> {
+        const { data } = await (await this.appClient()).apps.getAuthenticated();
+        if (!data) throw new Error("GitHub returned no App");
+        return `${data.html_url}/installations/new`;
+    }
+
     /** A client acting as one installation: what reviews and learning use. */
     async installationClient(installationId: number, opts: ClientOptions = {}): Promise<GitHubClient> {
         const { token } = await this.auth({ type: "installation", installationId });

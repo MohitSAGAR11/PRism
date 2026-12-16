@@ -17,6 +17,7 @@ import { DEFAULT_CONFIG } from "../src/config.js";
 import { createClient, formatUsage } from "../src/llm/client.js";
 import { completeStructured, resolveRequestShape } from "../src/llm/complete.js";
 import { getModelInfo } from "../src/llm/models.js";
+import { openRouter } from "../src/llm/provider.js";
 import { loadEnvFile } from "../src/util/env.js";
 
 const Shape = z
@@ -27,8 +28,8 @@ const Shape = z
   .strict();
 
 async function smoke(apiKey: string, model: string): Promise<boolean> {
-  const info = await getModelInfo(apiKey, model);
-  const shape = await resolveRequestShape(apiKey, model);
+  const info = await getModelInfo(openRouter(apiKey), model);
+  const shape = await resolveRequestShape(openRouter(apiKey), model);
 
   console.log(`\n${model}`);
   console.log(`  context window     ${info.contextLength.toLocaleString()}`);
@@ -40,8 +41,8 @@ async function smoke(apiKey: string, model: string): Promise<boolean> {
 
   try {
     const res = await completeStructured({
-      client: createClient(apiKey),
-      apiKey,
+      client: createClient(openRouter(apiKey)),
+      provider: openRouter(apiKey),
       model,
       system: "You reply only with JSON.",
       user: 'Return a friendly greeting and your confidence in it as a number between 0 and 1.',

@@ -632,6 +632,7 @@ describe("service hardening", () => {
 describe("model catalogue", () => {
   it("does not memoize a failed lookup", async () => {
     const { loadCatalogue, resetCatalogue } = await import("../src/llm/models.js");
+    const { openRouter } = await import("../src/llm/provider.js");
     resetCatalogue();
     const realFetch = globalThis.fetch;
     let calls = 0;
@@ -642,9 +643,9 @@ describe("model catalogue", () => {
         : new Response(JSON.stringify({ data: [{ id: "m", context_length: 9 }] }), { status: 200 });
     }) as typeof fetch;
     try {
-      expect((await loadCatalogue("bad")).size).toBe(0);
-      expect((await loadCatalogue("good")).get("m")?.contextLength).toBe(9);
-      expect((await loadCatalogue("again")).size).toBe(1);
+      expect((await loadCatalogue(openRouter("bad"))).size).toBe(0);
+      expect((await loadCatalogue(openRouter("good"))).get("m")?.contextLength).toBe(9);
+      expect((await loadCatalogue(openRouter("again"))).size).toBe(1);
       expect(calls).toBe(2);
     } finally {
       globalThis.fetch = realFetch;

@@ -15,7 +15,7 @@ import { buildFileContexts, groupFiles, renderFileContext, shrinkContext } from 
 import { collectConventions } from "../src/context/conventions.js";
 import { partitionFiles } from "../src/context/filters.js";
 import { createOctokit, parsePullRef } from "../src/github/client.js";
-import { getPullRequest, listChangedFiles } from "../src/github/pr.js";
+import { pullRequestSource } from "../src/review/source.js";
 import { buildReviewSystemPrompt, buildReviewUserPrompt } from "../src/review/prompt.js";
 import { estimateTokens, inputBudget } from "../src/util/tokens.js";
 import { loadEnvFile } from "../src/util/env.js";
@@ -38,11 +38,12 @@ async function main(): Promise<void> {
   const repoRef = { owner, repo };
   const cfg = resolveConfig({}, {});
 
-  const pr = await getPullRequest(gh, repoRef, pull);
+  const source = await pullRequestSource(gh, repoRef, pull);
+  const { pr } = source;
   console.log(`PR #${pr.number}: ${pr.title}`);
   console.log(`  author=${pr.author} head=${pr.headSha.slice(0, 7)} fork=${pr.isFork}`);
 
-  const all = await listChangedFiles(gh, repoRef, pull);
+  const all = await source.changedFiles();
   const { review, skipped } = partitionFiles(all, cfg.pathsIgnore);
   console.log(`\n${all.length} changed file(s): ${review.length} reviewable, ${skipped.length} skipped`);
   for (const s of skipped) console.log(`  skip  ${s.path} (${s.reason})`);
@@ -60,12 +61,12 @@ async function main(): Promise<void> {
     throw new Error("no anchorable lines across any reviewable file -- diff parsing is broken");
   }
 
-  const conventions = await collectConventions(gh, repoRef, pr.headSha);
+  const conventions = await collectConventions(source);
   console.log(
     `Conventions: ${conventions ? `${estimateTokens(conventions)} tokens` : "none found"}`,
   );
 
-  const contexts = await buildFileContexts(gh, repoRef, pr.headSha, review);
+  const contexts = await buildFileContexts(source, review);
   const withBody = contexts.filter((c) => c.numberedContent !== null).length;
   console.log(`File bodies fetched: ${withBody}/${contexts.length}`);
 

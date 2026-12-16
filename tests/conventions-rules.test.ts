@@ -7,7 +7,7 @@ import {
   ruleKey,
   selectRules,
 } from "../src/conventions/rules.js";
-import { installationScope, parseRepoName, publicScope, sourceScope } from "../src/conventions/scopes.js";
+import { installationScope, parseRepoName } from "../src/conventions/scopes.js";
 import type { RuleInput, TeamRule } from "../src/conventions/types.js";
 
 const input = (rule: string, over: Partial<RuleInput> = {}): RuleInput => ({
@@ -96,9 +96,6 @@ describe("renderTeamRules", () => {
 describe("scopes", () => {
   it("lowercases so casing never splits a repository's rules", () => {
     expect(installationScope(5, "Octo/App")).toBe("installation:5:octo/app");
-    expect(publicScope("Redis/Redis")).toBe("public:redis/redis");
-    expect(sourceScope(5, { repository: "A/B", visibility: "public" })).toBe("public:a/b");
-    expect(sourceScope(5, { repository: "A/B", visibility: "installation" })).toBe("installation:5:a/b");
   });
 
   it.each([

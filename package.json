@@ -9,13 +9,13 @@
   },
   "scripts": {
     "build": "ncc build src/index.ts -o dist --source-map --license licenses.txt",
-    "build:cli": "ncc build src/cli.ts -o dist-cli --source-map",
+    "build:cli": "ncc build src/cli/bin.ts -o cli/dist --minify",
     "typecheck": "tsc --noEmit && tsc --noEmit -p web",
     "test": "vitest run",
     "test:watch": "vitest",
     "eval": "tsx src/eval.ts",
-    "review": "tsx src/cli.ts",
-    "learn": "tsx src/learn-cli.ts",
+    "review": "tsx src/cli/dev.ts review",
+    "learn": "tsx src/cli/dev.ts",
     "check:plumbing": "tsx scripts/plumbing-check.ts",
     "check:model": "tsx scripts/smoke-model.ts",
     "build:server": "ncc build src/server/main.ts -o dist-server --minify",
@@ -24,7 +24,8 @@
     "dev:server": "tsx watch src/server/main.ts",
     "dev:web": "vite --config web/vite.config.ts",
     "start": "node dist-server/index.js",
-    "seed:samples": "tsx scripts/seed-samples.ts"
+    "seed:samples": "tsx scripts/seed-samples.ts",
+    "cli": "tsx src/cli/dev.ts"
   },
   "dependencies": {
     "@actions/core": "^1.11.1",
@@ -37,12 +38,14 @@
     "js-yaml": "^4.1.0",
     "mongodb": "^7.10.0",
     "openai": "^4.104.0",
+    "undici": "^6.29.2",
     "zod": "^3.24.2",
     "zod-to-json-schema": "^3.24.5"
   },
   "devDependencies": {
     "@fontsource-variable/inter": "^5.3.0",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
+    "@fontsource-variable/playfair-display": "^5.3.1",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^22.13.10",
     "@types/react": "^19.3.0",

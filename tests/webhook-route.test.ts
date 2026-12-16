@@ -75,11 +75,13 @@ describe("createDispatcher", () => {
     const store = new MemoryConventionStore();
     const deleteInstallation = vi.spyOn(store, "deleteInstallation");
     const review = vi.fn(async () => {});
+    const accounts = { delete: vi.fn(async () => {}) };
     const dispatch = createDispatcher({
       queue: new ReviewQueue(1),
       review,
       triggers: triggers as unknown as LearningTriggers,
       store,
+      accounts,
     });
 
     await dispatch({ kind: "review", installationId: 1, repository: "O/App", pull: 3, headSha: "x" });
@@ -92,5 +94,6 @@ describe("createDispatcher", () => {
     expect(triggers.onMerged).toHaveBeenCalledWith(1, "o/app");
     expect(triggers.onInstalled).toHaveBeenCalledWith(1, ["o/app"]);
     expect(deleteInstallation).toHaveBeenCalledWith(1);
+    expect(accounts.delete).toHaveBeenCalledWith(1);
   });
 });

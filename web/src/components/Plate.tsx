@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { seconds, usd } from "../format";
 import type { ReviewState } from "../review-state";
+import LatticeLoader from "../vendor/LatticeLoader";
 import { ErrorPanel } from "./ErrorPanel";
 import { Spectrum } from "./Spectrum";
 
@@ -28,42 +29,41 @@ interface Verdict {
   caption: string;
 }
 
-function verdictFor(state: ReviewState, elapsed: number): Verdict {
+function verdictFor(state: ReviewState): Verdict {
   const c = state.candidates;
   if (state.phase === "running") {
-    if (!c) return { figure: seconds(elapsed), caption: "Pass 1 is reading the diff and the files around it" };
-    if (c.length === 0) return { figure: "0", caption: "candidates raised. Finishing up" };
+    if (!c) return { figure: "", caption: "Pass 1 is reading the diff and the files around it." };
+    if (c.length === 0) return { figure: "0", caption: "candidates raised. Finishing up." };
     const done = c.filter((x) => x.status !== "pending").length;
-    return { figure: `${done}/${c.length}`, caption: "verdicts in. Pass 2 is trying to refute each candidate" };
+    return { figure: `${done}/${c.length}`, caption: "verdicts in. Pass 2 is trying to refute each candidate." };
   }
   if (state.result) {
     const s = state.result.stats;
-    if (s.candidates === 0) return { figure: "0", caption: "candidates. Nothing worth saying" };
+    if (s.candidates === 0) return { figure: "0", caption: "candidates. Nothing worth saying." };
     return {
       figure: `${s.survived} of ${s.candidates}`,
-      caption: s.survived === 1 ? "candidate survived refutation" : "candidates survived refutation",
+      caption: s.survived === 1 ? "candidate survived refutation." : "candidates survived refutation.",
     };
   }
   return { figure: "", caption: "" };
 }
 
-interface Stat {
+interface Tally {
   label: string;
   value: string;
-  tone?: "accent";
+  tone?: "copper";
 }
 
-function statsFor(state: ReviewState, elapsed: number): Stat[] {
+function tallyFor(state: ReviewState, elapsed: number): Tally[] {
   const c = state.candidates ?? [];
-  const refuted = c.filter((x) => x.status === "refuted").length;
-  const survived = c.filter((x) => x.status === "survived").length;
+  const known = state.candidates !== null;
   const r = state.result;
   return [
-    { label: "Candidates", value: state.candidates ? String(c.length) : "–" },
-    { label: "Refuted", value: state.candidates ? String(refuted) : "–" },
-    { label: "Survived", value: state.candidates ? String(survived) : "–", tone: "accent" },
+    { label: "Candidates", value: known ? String(c.length) : "–" },
+    { label: "Refuted", value: known ? String(c.filter((x) => x.status === "refuted").length) : "–" },
+    { label: "Survived", value: known ? String(c.filter((x) => x.status === "survived").length) : "–", tone: "copper" },
     r
-      ? { label: state.cached ? "Cost (cached)" : "Cost", value: usd(r.usage.cost) }
+      ? { label: state.cached ? "Cost, when it ran" : "Cost", value: usd(r.usage.cost) }
       : { label: "Elapsed", value: state.phase === "running" ? seconds(elapsed) : "–" },
   ];
 }
@@ -76,7 +76,7 @@ interface Row {
 
 /**
  * A cached review has no live stream to log, so replay what the recorded run
- * did from its result instead of showing an empty card.
+ * did from its result instead of showing an empty log.
  */
 function recordedRows(state: ReviewState): Row[] | null {
   const r = state.result;
@@ -97,37 +97,102 @@ function refOf(url: string): string {
   return m ? `${m[1]}/${m[2]} #${m[3]}` : url;
 }
 
+function RunStatus({ state }: { state: ReviewState }) {
+  const status = state.phase === "running" ? "working" : state.phase === "error" ? "error" : "done";
+  const recorded = state.cached && state.result ? state.result.stats.durationMs / 1000 : undefined;
+  return (
+    <LatticeLoader
+      key={state.startedAt}
+      status={status}
+      label="Reviewing"
+      doneLabel={recorded !== undefined ? "Recorded in" : "Done in"}
+      errorLabel="Stopped after"
+      pattern="orbit"
+      grid={3}
+      shape="round"
+      color="var(--bone)"
+      doneColor="var(--copper)"
+      errorColor="var(--bad)"
+      cellSize={5}
+      gap={2}
+      fontSize={13}
+      step={90}
+      elapsed={recorded}
+    />
+  );
+}
+
+function RunLog({ state, running, elapsed }: { state: ReviewState; running: boolean; elapsed: number }) {
+  const recorded = recordedRows(state);
+  if (recorded) {
+    return (
+      <ol className="runlog-list">
+        {recorded.map((row) => (
+          <li key={row.key} data-key={row.key}>
+            <span className="runlog-node" aria-hidden="true" />
+            <span className="runlog-label">{row.label}</span>
+            <span className="runlog-at mono num">{row.at}</span>
+          </li>
+        ))}
+      </ol>
+    );
+  }
+  if (state.stages.length === 0 && !running) return <p className="runlog-empty">No stages ran.</p>;
+  return (
+    <ol className="runlog-list">
+      {state.stages.map((s) => (
+        <li key={s.key} data-key={s.key}>
+          <span className="runlog-node" aria-hidden="true" />
+          <span className="runlog-label">{s.label}</span>
+          <span className="runlog-at mono num">{seconds(s.at)}</span>
+        </li>
+      ))}
+      {running && (
+        <li className="runlog-live">
+          <span className="runlog-node" aria-hidden="true" />
+          <span className="runlog-label">
+            <span className="runlog-pulse" aria-hidden="true" />
+            <span className="visually-hidden">Working</span>
+          </span>
+          <span className="runlog-at mono num">{seconds(elapsed)}</span>
+        </li>
+      )}
+    </ol>
+  );
+}
+
 export function Plate({ state, letters, isSample, onSelect, onRetry, onUseOwnKey }: PlateProps) {
   const running = state.phase === "running";
   const elapsed = useElapsed(running, state.startedAt);
-  const verdict = verdictFor(state, elapsed);
+  const verdict = verdictFor(state);
   const scanning = running && state.candidates === null;
   const failed = state.phase === "error" && state.error !== null;
   const title = state.pr ? state.pr.title : running ? "Fetching the pull request" : "Not reviewed";
 
   if (state.phase === "idle") {
     return (
-      <div className="bento" data-reveal>
-        <section className="card plate plate-idle" aria-label="Review">
+      <div className="run" data-reveal>
+        <section className="plate plate-idle" aria-label="Review">
           <Spectrum candidates={null} letters={letters} scanning={false} />
-          <p className="plate-hint">Paste a pull request or open a sample. Its candidates appear here as lines.</p>
+          <p className="plate-hint">Paste a pull request or open a sample. Each candidate appears here as a line.</p>
         </section>
       </div>
     );
   }
 
   return (
-    <div className="bento" data-reveal>
-      <section className="card plate" aria-label="Review" aria-busy={running}>
-        <header className="plate-pr">
-          <p className="plate-ref mono">
+    <div className="run" data-reveal>
+      <section className="plate" aria-label="Review" aria-busy={running}>
+        <header className="plate-head">
+          <p className="plate-ref">
             {isSample && <span className="tag">Sample</span>}
             {state.cached && !isSample && <span className="tag">Cached</span>}
-            {refOf(state.url)}
-            {state.pr && <span className="plate-sha">@{state.pr.headSha.slice(0, 7)}</span>}
+            <span className="mono">{refOf(state.url)}</span>
+            {state.pr && <span className="plate-sha mono">@{state.pr.headSha.slice(0, 7)}</span>}
           </p>
-          <p className="plate-title">{title}</p>
+          <RunStatus state={state} />
         </header>
+        <p className="plate-title">{title}</p>
 
         {failed && state.error ? (
           <ErrorPanel error={state.error} onRetry={onRetry} onUseOwnKey={onUseOwnKey} />
@@ -135,59 +200,27 @@ export function Plate({ state, letters, isSample, onSelect, onRetry, onUseOwnKey
           <>
             <Spectrum candidates={state.candidates} letters={letters} scanning={scanning} onSelect={onSelect} />
             <p className="verdict" aria-live="polite">
-              <span className="verdict-figure">{verdict.figure}</span>
+              {verdict.figure && <span className="verdict-figure serif num">{verdict.figure}</span>}
               <span className="verdict-caption">{verdict.caption}</span>
             </p>
           </>
         )}
       </section>
 
-      <section className="card timeline-card" aria-label="Progress">
-        <p className="card-label">Run log</p>
-        {recordedRows(state) ? (
-          <ol className="timeline">
-            {(recordedRows(state) ?? []).map((row) => (
-              <li key={row.key} data-key={row.key}>
-                <span className="timeline-node" aria-hidden="true" />
-                <span className="timeline-label">{row.label}</span>
-                <span className="timeline-at mono">{row.at}</span>
-              </li>
-            ))}
-          </ol>
-        ) : state.stages.length === 0 && !running ? (
-          <p className="timeline-empty">No stages ran.</p>
-        ) : (
-          <ol className="timeline">
-            {state.stages.map((s) => (
-              <li key={s.key} data-key={s.key}>
-                <span className="timeline-node" aria-hidden="true" />
-                <span className="timeline-label">{s.label}</span>
-                <span className="timeline-at mono">{seconds(s.at)}</span>
-              </li>
-            ))}
-            {running && (
-              <li className="timeline-live">
-                <span className="timeline-node" aria-hidden="true" />
-                <span className="timeline-label">
-                  <span className="stage-pulse" aria-hidden="true" />
-                  <span className="visually-hidden">Working</span>
-                </span>
-                <span className="timeline-at mono">{seconds(elapsed)}</span>
-              </li>
-            )}
-          </ol>
-        )}
+      <section className="runlog" aria-label="Run log">
+        <h3 className="runlog-title">Run log</h3>
+        <RunLog state={state} running={running} elapsed={elapsed} />
       </section>
 
       {!failed && (
-        <ul className="stats" aria-label="Counts">
-          {statsFor(state, elapsed).map((s) => (
-            <li key={s.label} className="card stat" data-tone={s.tone}>
-              <span className="stat-value">{s.value}</span>
-              <span className="stat-label">{s.label}</span>
-            </li>
+        <dl className="tally" aria-label="Counts">
+          {tallyFor(state, elapsed).map((s) => (
+            <div key={s.label} className="tally-cell" data-tone={s.tone}>
+              <dt>{s.label}</dt>
+              <dd className="serif num">{s.value}</dd>
+            </div>
           ))}
-        </ul>
+        </dl>
       )}
     </div>
   );

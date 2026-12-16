@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import type { AccountService } from "../account/service.js";
 import type { LearningTriggers } from "../conventions/triggers.js";
 import type { ConventionStore } from "../conventions/types.js";
 import { LruCache } from "../server/limits.js";
@@ -14,6 +15,7 @@ export interface DispatchDeps {
   review: (task: Extract<WebhookTask, { kind: "review" }>, signal: AbortSignal) => Promise<void>;
   triggers: LearningTriggers;
   store: ConventionStore;
+  accounts: Pick<AccountService, "delete">;
 }
 
 /** Route a classified delivery to the code that handles it. */
@@ -30,6 +32,8 @@ export function createDispatcher(deps: DispatchDeps): (task: WebhookTask) => Pro
       case "learn-installed":
         return deps.triggers.onInstalled(task.installationId, task.repositories);
       case "uninstalled":
+        // The key first: it is what someone uninstalling most wants gone.
+        await deps.accounts.delete(task.installationId);
         return deps.store.deleteInstallation(task.installationId);
       case "ignore":
         return;

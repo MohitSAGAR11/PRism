@@ -1,6 +1,8 @@
 import type OpenAI from "openai";
 import type { Config } from "../config.js";
 import type { GitHubClient } from "../github/client.js";
+import { ModelUnavailableError } from "../llm/errors.js";
+import { openRouter } from "../llm/provider.js";
 import type { RunEvent, RunOptions, RunResult } from "../review/run.js";
 import { LruCache, SlidingWindowLimiter, type Clock } from "./limits.js";
 import { toWebResult } from "./result.js";
@@ -348,7 +350,7 @@ export class ReviewService {
         this.deps.runReview({
           gh: this.deps.createGitHub(controller.signal),
           client: this.deps.createModelClient(apiKey, controller.signal),
-          openRouterKey: apiKey,
+          provider: openRouter(apiKey),
           ref: { owner: pre.target.owner, repo: pre.target.repo },
           pull: pre.target.pull,
           // Server-side settings override the reviewed repo's own config, so a
@@ -391,6 +393,8 @@ export class ReviewService {
     } catch (err) {
       const e = err instanceof ReviewError
         ? err
+        : err instanceof ModelUnavailableError
+        ? new ReviewError("model_error", modelFailureMessage(err.detail, byok), 502)
         : new ReviewError(statusOf(err) === 404 ? "not_found" : "internal", `The review failed: ${messageOf(err)}`, 500);
       job.emit({ type: "error", code: e.code, message: e.message });
       this.log({ msg: "review.error", key: pre.key, byok, code: e.code, error: e.message });

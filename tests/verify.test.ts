@@ -1,6 +1,7 @@
 import type OpenAI from "openai";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONFIG } from "../src/config.js";
+import { openRouter } from "../src/llm/provider.js";
 import type { ReviewedFinding } from "../src/review/schema.js";
 
 vi.mock("../src/llm/complete.js", () => ({
@@ -29,7 +30,7 @@ describe("verify when the model call fails", () => {
     const progress: string[] = [];
     const result = await verify({
       client: {} as OpenAI,
-      openRouterKey: "sk-or-test",
+      provider: openRouter("sk-or-test"),
       cfg: { ...DEFAULT_CONFIG },
       findings: [finding],
       contextsByPath: new Map(),

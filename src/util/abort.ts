@@ -4,7 +4,8 @@
  * controller stops every request a job makes, so a superseded or timed-out
  * review stops spending immediately.
  */
-export function boundFetch(signal: AbortSignal): typeof fetch {
+export function boundFetch(signal: AbortSignal, base?: typeof fetch): typeof fetch {
   return (input, init) =>
-    fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal });
+    // Read the global at call time when no base is given, so tests can stub it.
+    (base ?? fetch)(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal });
 }

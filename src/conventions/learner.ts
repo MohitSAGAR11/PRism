@@ -1,6 +1,7 @@
 import type OpenAI from "openai";
 import type { GitHubClient, RepoRef } from "../github/client.js";
 import { completeStructured } from "../llm/complete.js";
+import type { ModelProvider } from "../llm/provider.js";
 import type { LockManager } from "../db/locks.js";
 import { buildLearnSystemPrompt, buildLearnUserPrompt, LearnedRulesSchema, MAX_LEARNED_RULES } from "./learn-prompt.js";
 import { buildSamples, listRecentMerged, pullNumbers } from "./samples.js";
@@ -33,15 +34,16 @@ export interface LearnTarget {
   ref: RepoRef;
   /** Client that can read the repository (installation token, or public reader). */
   gh: GitHubClient;
+  /** The model call, billed to whoever this target belongs to. */
+  extractRules: ExtractRules;
 }
 
-/** The model call, injected so tests do not need a model. */
+/** Injected so tests do not need a model. */
 export type ExtractRules = (repository: string, samples: string[]) => Promise<RuleInput[]>;
 
 export interface LearnerDeps {
   store: ConventionStore;
   locks: LockManager;
-  extractRules: ExtractRules;
   now?: () => number;
   log?: (entry: Record<string, unknown>) => void;
 }
@@ -117,7 +119,7 @@ export class ConventionLearner {
     }
 
     const samples = await buildSamples(target.gh, target.ref, merged);
-    const rules = (await this.deps.extractRules(repository, samples)).slice(0, MAX_LEARNED_RULES);
+    const rules = (await target.extractRules(repository, samples)).slice(0, MAX_LEARNED_RULES);
     if (rules.length === 0) {
       // Keep whatever was learned before: an empty answer is a bad run, not "no conventions".
       throw new Error(`The model returned no rules for ${repository}; existing rules were kept.`);
@@ -129,17 +131,17 @@ export class ConventionLearner {
   }
 }
 
-/** The real `ExtractRules`: one structured call through the existing OpenRouter path. */
+/** The real `ExtractRules`: one structured call through the existing model path. */
 export function modelRuleExtractor(opts: {
   client: OpenAI;
-  apiKey: string;
+  provider: ModelProvider;
   model: string;
   fallbackModels?: string[];
 }): ExtractRules {
   return async (repository, samples) => {
     const res = await completeStructured({
       client: opts.client,
-      apiKey: opts.apiKey,
+      provider: opts.provider,
       model: opts.model,
       fallbackModels: opts.fallbackModels ?? [],
       system: buildLearnSystemPrompt(),

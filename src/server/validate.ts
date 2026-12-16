@@ -88,12 +88,7 @@ export function parseOpenRouterKey(input: unknown): Parsed<string | null> {
 }
 
 /** Remove anything shaped like a secret before a message leaves the server. */
-export function redactSecrets(message: string): string {
-  return message
-    .replace(/sk-or-[A-Za-z0-9_-]{8,}/g, "sk-or-[redacted]")
-    .replace(/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g, "[redacted]")
-    .replace(/Bearer\s+[A-Za-z0-9._-]{8,}/gi, "Bearer [redacted]");
-}
+export { redactSecrets } from "../util/redact.js";
 
 export function cacheKey(t: PullTarget, headSha: string): string {
   return `${t.owner.toLowerCase()}/${t.repo.toLowerCase()}#${t.pull}@${headSha}`;

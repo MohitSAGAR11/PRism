@@ -1,3 +1,4 @@
+import { repoSetFingerprint } from "../account/access.js";
 import { createOctokit } from "../github/client.js";
 
 /**
@@ -14,13 +15,18 @@ export interface Identity {
   installationIds: number[];
   /** GitHub ids of the repositories, in those installations, the user can push to. */
   repoIds: number[];
+  /** Installation id to a fingerprint of the repositories in it the user administers. */
+  adminOf: Record<string, string>;
 }
 
 /**
  * The session cookie must stay under the browser's 4 KB limit. A repository id
- * costs about 12 bytes there, so this leaves ample room for the rest.
+ * costs about 12 bytes there, so this leaves room for the rest.
  */
-export const MAX_SESSION_REPOS = 250;
+export const MAX_SESSION_REPOS = 180;
+
+/** About 35 bytes each in the same cookie. */
+const MAX_SESSION_ADMIN_CLAIMS = 15;
 
 interface RepoPermissions {
   admin?: boolean;
@@ -90,7 +96,11 @@ export class GitHubOAuth implements OAuthClient {
           installation_id: i.id,
           per_page: 100,
         });
-        return { id: i.id, repoIds: repos.filter((r) => canManage(r.permissions)).map((r) => r.id) };
+        return {
+          id: i.id,
+          repoIds: repos.filter((r) => canManage(r.permissions)).map((r) => r.id),
+          adminIds: repos.filter((r) => r.permissions?.admin).map((r) => r.id),
+        };
       }),
     );
     const manageable = perInstallation.filter((i) => i.repoIds.length > 0);
@@ -99,6 +109,12 @@ export class GitHubOAuth implements OAuthClient {
       login: user.login,
       installationIds: manageable.map((i) => i.id),
       repoIds: manageable.flatMap((i) => i.repoIds).slice(0, MAX_SESSION_REPOS),
+      adminOf: Object.fromEntries(
+        manageable
+          .filter((i) => i.adminIds.length > 0)
+          .slice(0, MAX_SESSION_ADMIN_CLAIMS)
+          .map((i) => [String(i.id), repoSetFingerprint(i.adminIds)]),
+      ),
     };
   }
 }

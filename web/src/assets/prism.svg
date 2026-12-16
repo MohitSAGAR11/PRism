@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 248 232" width="496" height="464">
+  <!-- PRism emblem: a triangular prism in oblique view. Front face and the
+       receding side face are split by a seam so the metal bends at the edge.
+       Origin: authored by hand for this project (no generated raster). -->
+  <g fill="#000" stroke="#000" stroke-width="6" stroke-linejoin="round">
+    <path d="M96 34 L16 214 L176 214 Z"/>
+    <path d="M105.1 29.9 L151.1 9.9 L231.1 189.9 L185.1 209.9 Z"/>
+  </g>
+</svg>

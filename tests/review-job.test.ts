@@ -3,6 +3,8 @@ import type OpenAI from "openai";
 import { reviewPullRequest, type ReviewJobDeps, type ReviewTask } from "../src/app/review-job.js";
 import { MemoryConventionStore } from "../src/conventions/memory-store.js";
 import { installationScope } from "../src/conventions/scopes.js";
+import { SlidingWindowLimiter } from "../src/server/limits.js";
+import { ModelUnavailableError } from "../src/llm/errors.js";
 import { describeFailure, FAILURE_MARKER, failureBody, reportFailure } from "../src/github/failure.js";
 import type { RunOptions, RunResult } from "../src/review/run.js";
 import { FakeGitHubApp, fakeGitHub, fakeState } from "./helpers/fake-github.js";
@@ -14,6 +16,12 @@ const RESULT = {
   usage: { promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0 },
 } as unknown as RunResult;
 
+const ACCOUNT = {
+  provider: { baseUrl: "https://models.test/v1", apiKey: "their-key" },
+  model: "find/model",
+  verifyModel: "verify/model",
+};
+
 function deps(over: Partial<ReviewJobDeps> = {}) {
   const gh = fakeState();
   const store = new MemoryConventionStore();
@@ -21,11 +29,11 @@ function deps(over: Partial<ReviewJobDeps> = {}) {
   const all: ReviewJobDeps = {
     github: new FakeGitHubApp({ 1: [{ id: 7, fullName: "o/app", private: false }] }, fakeGitHub(gh)),
     store,
+    accounts: { models: async () => ACCOUNT },
+    dailyLimit: new SlidingWindowLimiter(10, 60_000),
+    publicUrl: "https://prism.test",
     createModelClient: () => ({}) as OpenAI,
     runReview,
-    openRouterKey: "sk-or-test",
-    model: "find/model",
-    verifyModel: "verify/model",
     maxTeamRules: 40,
     timeoutMs: 60_000,
     log: () => {},
@@ -35,7 +43,7 @@ function deps(over: Partial<ReviewJobDeps> = {}) {
 }
 
 describe("reviewPullRequest", () => {
-  it("runs the pipeline with posting on, server models, and the repo's team rules", async () => {
+  it("runs the pipeline with posting on, the installation's key and models, and the repo's team rules", async () => {
     const { all, store, runReview } = deps();
     await store.addCustom(installationScope(1, "o/app"), {
       rule: "Never log tokens",
@@ -49,7 +57,27 @@ describe("reviewPullRequest", () => {
     expect(opts.ref).toEqual({ owner: "o", repo: "app" });
     expect(opts.pull).toBe(7);
     expect(opts.inputs).toEqual({ model: "find/model", verifyModel: "verify/model", fallbackModels: [] });
+    expect(opts.provider).toEqual(ACCOUNT.provider);
+    // The pull request's author must not be able to change the review settings.
+    expect(opts.configFromBase).toBe(true);
     expect(opts.teamRules).toContain("Never log tokens");
+  });
+
+  it("without a key: posts one setup link and calls no model", async () => {
+    const { all, gh, runReview } = deps({ accounts: { models: async () => null } });
+    await reviewPullRequest(all, TASK, new AbortController().signal);
+    await reviewPullRequest(all, TASK, new AbortController().signal);
+    expect(runReview).not.toHaveBeenCalled();
+    expect(gh.comments).toHaveLength(1);
+    expect(gh.comments[0]?.body).toContain("https://prism.test/setup?installation_id=1");
+  });
+
+  it("stops at the daily limit and says so", async () => {
+    const { all, gh, runReview } = deps({ dailyLimit: new SlidingWindowLimiter(1, 60_000) });
+    await reviewPullRequest(all, TASK, new AbortController().signal);
+    await reviewPullRequest(all, TASK, new AbortController().signal);
+    expect(runReview).toHaveBeenCalledTimes(1);
+    expect(gh.comments[0]?.body).toContain("limit of 1 reviews");
   });
 
   it("clears an earlier failure comment after a successful review", async () => {
@@ -84,6 +112,7 @@ describe("reviewPullRequest", () => {
 describe("failure comments", () => {
   it("maps errors to reasons that are safe to show publicly", () => {
     expect(describeFailure(Object.assign(new Error("x"), { status: 403 }))).toMatch(/permissions/);
+    expect(describeFailure(new ModelUnavailableError("401 key sk-abcdefgh is bad"))).toBe("the model provider rejected the API key.");
     expect(describeFailure(new Error("402 Insufficient credits"))).toMatch(/credits/);
     expect(describeFailure(new Error("The operation was aborted due to timeout"))).toMatch(/too long/);
     expect(describeFailure(new Error("secret internal detail at https://x"))).toBe("an internal error occurred.");

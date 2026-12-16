@@ -1,202 +1,189 @@
-/* ---------- Sections ---------- */
+/* How it works and the closing install band. */
 
-.section {
-  width: 100%;
-  max-width: var(--max);
-  margin: 0 auto;
-  padding: 104px var(--gutter) 0;
+.how .section-title {
+  max-width: 15em;
+  margin-inline: auto;
+  text-align: center;
 }
 
-.section-heading {
-  font-size: clamp(1.875rem, 1.4rem + 1.4vw, 2.25rem);
-  font-weight: 800;
-  letter-spacing: -0.025em;
+/* Three passes on one ledger line: a sequence, read left to right. */
+.passes {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 64px;
+  border-top: 1px solid var(--graphite);
+}
+
+.pass {
+  position: relative;
+  padding: 36px 32px 8px 0;
+}
+
+.pass + .pass {
+  padding-left: 32px;
+  border-left: 1px solid var(--graphite);
+}
+
+.pass-node {
+  position: absolute;
+  top: -4px;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--copper);
+}
+
+.pass + .pass .pass-node {
+  left: -4px;
+}
+
+.pass-name {
+  color: var(--white);
+  font-size: var(--text-title);
   line-height: 1.15;
 }
 
-/* The short rose bar under every section title. */
-.section-heading::after {
-  content: "";
-  display: block;
-  width: 64px;
-  height: 4px;
-  margin-top: 16px;
-  border-radius: 999px;
-  background: var(--rose);
-}
-
-.section-lede {
-  margin-top: 18px;
-  max-width: 56ch;
-  color: var(--ink-2);
-  font-size: 1.125rem;
-}
-
-/* ---------- How it works: a timeline of three nodes ---------- */
-
-.steps {
-  position: relative;
-  display: grid;
-  gap: 20px;
-  margin: 44px 0 0;
-  padding: 0 0 0 40px;
-  list-style: none;
-}
-
-.steps::before {
-  content: "";
-  position: absolute;
-  left: 11px;
-  top: 18px;
-  bottom: 18px;
-  width: 2px;
-  border-radius: 2px;
-  background: linear-gradient(var(--rose), var(--rose-light));
-  opacity: 0.6;
-}
-
-.step {
-  position: relative;
-}
-
-.step-node {
-  position: absolute;
-  left: -40px;
-  top: 26px;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--rose);
-  box-shadow: 0 0 0 6px var(--rose-wash);
-}
-
-.step-node::after {
-  content: "";
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--card);
-}
-
-/* The refute step is hollow: it is the pass that removes things. */
-.step[data-step="1"] .step-node {
-  background: var(--card);
-  border: 2px solid var(--rose);
-}
-
-.step[data-step="1"] .step-node::after {
-  background: var(--rose);
-}
-
-.step-card {
-  padding: 24px 28px;
-  transition:
-    transform 0.3s var(--ease),
-    border-color 0.3s var(--ease),
-    box-shadow 0.3s var(--ease);
-}
-
-.step-card h3 {
-  font-size: 1.25rem;
-  font-weight: 700;
-}
-
-.step-card p {
-  margin-top: 8px;
-  max-width: 72ch;
-  color: var(--ink-2);
+.pass-body {
+  max-width: 38ch;
+  margin-top: 14px;
+  color: var(--mist);
+  line-height: 1.6;
 }
 
 .how-note {
-  margin-top: 32px;
-  max-width: 70ch;
-  color: var(--ink-3);
-  font-size: 14.5px;
+  max-width: 64ch;
+  margin: 56px auto 0;
+  color: var(--steel);
+  font-size: 14px;
+  text-align: center;
 }
 
-/* ---------- Install: the closing call ---------- */
+/* ---- Install: the close, lit from below by a low corona ---- */
 
 .install {
-  display: grid;
-  gap: 20px;
-}
-
-.cta {
   position: relative;
+  padding-bottom: 32px;
+}
+
+.install-glow {
+  position: absolute;
+  inset: 25% 0 -120px;
+  z-index: 0;
+  pointer-events: none;
+  /* Fade in from above and out below: the corona has no edge to land on. */
+  mask-image: linear-gradient(to bottom, transparent, #000 45%, #000 62%, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 45%, #000 62%, transparent);
+}
+
+.install-grid {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  align-items: start;
+  gap: 56px;
+}
+
+.install-copy p {
+  max-width: 48ch;
+  margin-top: 22px;
+  color: var(--mist);
+  line-height: 1.6;
+}
+
+.install-actions {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   align-items: center;
-  padding: 72px 32px 64px;
-  overflow: hidden;
-  text-align: center;
-  background:
-    radial-gradient(80% 70% at 50% 0%, var(--rose-wash), transparent 70%),
-    var(--card);
-}
-
-.cta-title {
-  font-size: clamp(2.25rem, 1.2rem + 3.6vw, 4rem);
-  font-weight: 900;
-  line-height: 1;
-  letter-spacing: -0.03em;
-  text-transform: uppercase;
-}
-
-.grad {
-  background: var(--rose-grad);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-.cta-sub {
-  margin-top: 14px;
-  color: var(--ink-2);
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.cta-text {
-  margin: 22px 0 28px;
-  max-width: 60ch;
-  color: var(--ink-2);
+  gap: 14px 24px;
+  margin-top: 32px;
+  font-size: 14px;
 }
 
 .snippet {
-  margin: 0;
+  border: 1px solid var(--graphite);
+  border-radius: var(--radius-card);
+  background: rgb(4 4 6 / 0.92);
   overflow: hidden;
 }
 
-.snippet figcaption {
+.snippet-head {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  padding: 10px 12px 10px 20px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-2);
-  color: var(--ink-2);
-  font-size: 13px;
+  padding: 0 12px 0 18px;
+  border-bottom: 1px solid var(--graphite);
+}
+
+.snippet-tabs {
+  display: flex;
+  gap: 22px;
+}
+
+.snippet-tab {
+  position: relative;
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fog);
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color var(--fast) ease;
+}
+
+.snippet-tab:hover,
+.snippet-tab[aria-selected="true"] {
+  color: var(--white);
+}
+
+/* The same ledger rule that marks the current section in the top bar. */
+.snippet-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 1px;
+  background: var(--copper);
+}
+
+.snippet-file {
+  padding: 16px 20px 0;
+  color: var(--steel);
+  font-size: 12px;
 }
 
 .snippet pre {
-  margin: 0;
-  padding: 20px;
-  overflow-x: auto;
-  font-size: 13px;
+  min-height: 21em;
+  padding: 12px 20px 22px;
+  color: var(--silver);
+  font-size: 12.5px;
   line-height: 1.7;
+  overflow-x: auto;
 }
 
-.footer {
-  max-width: var(--max);
-  margin: 104px auto 0;
-  padding: 28px var(--gutter) 44px;
-  border-top: 1px solid var(--border);
-  color: var(--ink-3);
-  font-size: 13.5px;
-  text-align: center;
+@media (max-width: 960px) {
+  .passes {
+    grid-template-columns: minmax(0, 1fr);
+    border-top: 0;
+    border-left: 1px solid var(--graphite);
+    margin-left: 4px;
+  }
+  .pass,
+  .pass + .pass {
+    padding: 0 0 36px 28px;
+    border-left: 0;
+  }
+  .pass-node,
+  .pass + .pass .pass-node {
+    top: 10px;
+    left: -4px;
+  }
+  .install-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+  }
 }

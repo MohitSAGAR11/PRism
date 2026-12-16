@@ -1,0 +1,317 @@
+/* Controls. Every button, input and tag is a pill. White fill is scarce:
+   one primary action per screen. Everything else is outline or text. */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 10px 20px;
+  border: 1px solid var(--steel);
+  border-radius: var(--pill);
+  background: transparent;
+  color: var(--white);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background-color var(--fast) ease,
+    border-color var(--fast) ease,
+    color var(--fast) ease,
+    transform var(--fast) var(--ease-out);
+}
+
+.btn:hover {
+  border-color: var(--white);
+  color: var(--white);
+}
+
+.btn:active {
+  transform: scale(0.97);
+}
+
+.btn:disabled,
+.btn[aria-disabled="true"] {
+  cursor: not-allowed;
+  border-color: var(--slate);
+  color: var(--ash);
+  transform: none;
+}
+
+.btn-primary {
+  border-color: var(--white);
+  background: var(--white);
+  color: #000;
+}
+
+.btn-primary:hover {
+  border-color: var(--bone);
+  background: var(--bone);
+  color: #000;
+}
+
+.btn-primary:disabled {
+  border-color: var(--slate);
+  background: var(--graphite);
+  color: var(--fog);
+}
+
+.btn-ghost {
+  border-color: rgb(255 255 255 / 0.85);
+}
+
+.btn-small {
+  min-height: 30px;
+  padding: 7px 14px;
+  font-size: 13px;
+}
+
+.btn-danger:hover {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+.btn svg {
+  flex: none;
+}
+
+/* A text action: copper, underlined on hover only. */
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--copper);
+  font-size: 14px;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: transparent;
+  transition: text-decoration-color var(--fast) ease;
+}
+.link-button:hover {
+  text-decoration-color: currentColor;
+}
+
+/* Tags: small outline pills for categories, filters and status. */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--slate);
+  border-radius: var(--pill);
+  color: var(--silver);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.tag-copper {
+  border-color: var(--copper-line);
+  color: var(--copper);
+}
+
+/* Severity: a dot plus a word, never colour alone. */
+.sev {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--silver);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.sev-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sev, var(--sev-low));
+}
+[data-severity="critical"] {
+  --sev: var(--sev-critical);
+}
+[data-severity="high"] {
+  --sev: var(--sev-high);
+}
+[data-severity="medium"] {
+  --sev: var(--sev-medium);
+}
+[data-severity="low"] {
+  --sev: var(--sev-low);
+}
+
+/* Fields */
+.field {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 18px;
+  border: 1px solid var(--slate);
+  border-radius: var(--pill);
+  background: var(--carbon);
+  color: var(--bone);
+  font-size: 15px;
+  transition:
+    border-color var(--fast) ease,
+    background-color var(--fast) ease;
+}
+.field::placeholder {
+  color: var(--steel);
+}
+.field:hover {
+  border-color: var(--smoke);
+}
+.field:focus {
+  outline: none;
+  border-color: var(--silver);
+}
+.field:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--copper-soft);
+}
+.field[aria-invalid="true"] {
+  border-color: var(--bad);
+}
+
+textarea.field {
+  min-height: 92px;
+  padding: 14px 18px;
+  border-radius: 18px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+select.field {
+  appearance: none;
+  padding-right: 40px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--fog) 50%),
+    linear-gradient(135deg, var(--fog) 50%, transparent 50%);
+  background-position:
+    calc(100% - 20px) 52%,
+    calc(100% - 15px) 52%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+select.field option {
+  background: var(--carbon);
+  color: var(--bone);
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--fog);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.field-hint {
+  margin-top: 10px;
+  color: var(--fog);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.field-error {
+  color: var(--bad);
+}
+
+/* Switch: a real control, not a checkbox in costume. */
+.switch {
+  position: relative;
+  flex: none;
+  width: 38px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--slate);
+  border-radius: var(--pill);
+  background: var(--graphite);
+  transition:
+    background-color var(--med) var(--ease-out),
+    border-color var(--med) var(--ease-out);
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--fog);
+  transition:
+    transform var(--med) var(--ease-out),
+    background-color var(--med) var(--ease-out);
+}
+.switch[aria-checked="true"] {
+  border-color: var(--copper);
+  background: var(--copper);
+}
+.switch[aria-checked="true"]::after {
+  background: var(--onyx);
+  transform: translateX(16px);
+}
+.switch:disabled {
+  cursor: progress;
+  opacity: 0.55;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--silver);
+  font-size: 14px;
+  cursor: pointer;
+}
+.check input {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 1px solid var(--smoke);
+  border-radius: 5px;
+  background: var(--carbon);
+  appearance: none;
+  cursor: pointer;
+  transition:
+    background-color var(--fast) ease,
+    border-color var(--fast) ease;
+}
+.check input::after {
+  content: "";
+  width: 5px;
+  height: 9px;
+  margin-top: -2px;
+  border-right: 2px solid var(--onyx);
+  border-bottom: 2px solid var(--onyx);
+  transform: rotate(45deg) scale(0);
+  transition: transform var(--fast) var(--ease-out);
+}
+.check input:hover {
+  border-color: var(--steel);
+}
+.check input:checked {
+  border-color: var(--copper);
+  background: var(--copper);
+}
+.check input:checked::after {
+  transform: rotate(45deg) scale(1);
+}
+
+/* LatticeLoader sits inline with Inter text; match its rhythm. */
+.lattice-loader {
+  color: var(--bone);
+}
+.lattice-loader__timer {
+  font-family: var(--mono) !important;
+}

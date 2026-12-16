@@ -86,14 +86,18 @@ function storeContract(makeStore: () => Promise<ConventionStore>) {
     expect(settings?.disabledRules).toEqual([]);
   });
 
-  it("lists each public source once", async () => {
+  it("lists each public source once per installation", async () => {
     await store.saveSources(1, "o/r1", [{ repository: "Redis/Redis", visibility: "public" }]);
     await store.saveSources(2, "o/r2", [
       { repository: "redis/redis", visibility: "public" },
       { repository: "o/private", visibility: "installation" },
     ]);
+    await store.saveSources(1, "o/r3", [{ repository: "redis/redis", visibility: "public" }]);
     const sources = await store.listPublicSources();
-    expect(sources.map((s) => s.toLowerCase())).toEqual(["redis/redis"]);
+    expect(sources.map((s) => `${s.installationId} ${s.repository.toLowerCase()}`).sort()).toEqual([
+      "1 redis/redis",
+      "2 redis/redis",
+    ]);
   });
 
   it("forgets an uninstalled installation and nothing else", async () => {

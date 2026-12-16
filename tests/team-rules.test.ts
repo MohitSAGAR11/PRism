@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MemoryConventionStore } from "../src/conventions/memory-store.js";
 import { ruleKey } from "../src/conventions/rules.js";
-import { installationScope, publicScope } from "../src/conventions/scopes.js";
+import { installationScope } from "../src/conventions/scopes.js";
 import { effectiveRules, loadRuleView, teamRulesForReview } from "../src/conventions/team-rules.js";
 import type { RuleInput } from "../src/conventions/types.js";
 import { buildVerifySystemPrompt } from "../src/review/prompt.js";
@@ -21,7 +21,7 @@ async function seeded() {
   const own = installationScope(1, "o/app");
   await store.saveLearned(own, [input("Own learned"), input("Shared rule")], [1]);
   await store.addCustom(own, input("Custom rule", { severity: "high" }));
-  await store.saveLearned(publicScope("redis/redis"), [input("Source rule"), input("shared  RULE")], [1]);
+  await store.saveLearned(installationScope(1, "redis/redis"), [input("Source rule"), input("shared  RULE")], [1]);
   await store.saveSources(1, "o/app", [{ repository: "redis/redis", visibility: "public" }]);
   return store;
 }
@@ -34,15 +34,16 @@ describe("team rules for a repository", () => {
     expect(effectiveRules(view).map((r) => r.rule)).toEqual(["Custom rule", "Own learned", "Shared rule", "Source rule"]);
   });
 
-  it("leaves out learned rules the repository disabled, even from a shared source", async () => {
+  it("leaves out learned rules the repository disabled, even from a source", async () => {
     const store = await seeded();
     await store.setRuleDisabled(1, "o/app", ruleKey({ rule: "Source rule" }), true);
     const view = await loadRuleView(store, 1, "o/app");
     expect(view.sources[0]?.rules.find((r) => r.rule === "Source rule")?.enabled).toBe(false);
     expect(effectiveRules(view).map((r) => r.rule)).not.toContain("Source rule");
-    // Another installation using the same public source still gets it.
+    // Another account borrowing from the same public repository learns its own
+    // rules: one account's model must not write what another's reviews follow.
     await store.saveSources(2, "x/y", [{ repository: "redis/redis", visibility: "public" }]);
-    expect(effectiveRules(await loadRuleView(store, 2, "x/y")).map((r) => r.rule)).toContain("Source rule");
+    expect(effectiveRules(await loadRuleView(store, 2, "x/y"))).toEqual([]);
   });
 
   it("renders a capped, prioritised prompt section", async () => {

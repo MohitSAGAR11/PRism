@@ -19,6 +19,7 @@ export const COLLECTIONS = {
   custom: "custom_rules",
   settings: "repo_settings",
   locks: "locks",
+  accounts: "account_models",
 } as const;
 
 export interface MongoHandle {
@@ -44,8 +45,8 @@ export async function withDuplicateRetry<T>(op: () => Promise<T>): Promise<T> {
 }
 
 /**
- * learned_rules and custom_rules use the scope as `_id`, which is unique for
- * free. Settings need a compound unique index; locks need a TTL index so a lock
+ * learned_rules and custom_rules use the scope as `_id`, and account_models the
+ * installation id, which makes them unique for free. Settings need a compound unique index; locks need a TTL index so a lock
  * left by a crashed process is deleted. `createIndex` is a no-op when the same
  * index already exists, so this runs on every start.
  */

@@ -1,12 +1,17 @@
 # PRism
 
-An AI code reviewer that runs as a GitHub Action. On every push to a pull
-request it fetches the diff, asks a model to find defects, asks a model to
-**refute** each one, and posts what survives — inline where it can anchor the
-comment, in a summary where it can't.
+An AI code reviewer for pull requests. On every push it fetches the diff, asks a
+model to find defects, asks a second model to **refute** each one, and posts what
+survives: inline where it can anchor the comment, in a summary where it can't.
 
-Models are routed through [OpenRouter](https://openrouter.ai), so switching
-models is a config string rather than an integration.
+You bring the API key and choose the models. [OpenRouter](https://openrouter.ai),
+OpenAI, Groq, Together and any other OpenAI-compatible URL work.
+
+| | Best for | Set up |
+|---|---|---|
+| **GitHub App** | a whole account or organization | install, then paste a key on the settings page |
+| **Command line** | checking work before you push | `prism-reviewer init` |
+| **GitHub Action** | running it in your own CI | `prism-reviewer setup` |
 
 <p align="center">
   <a href="https://mohitsagar11.github.io/videos/prism.mp4">
@@ -55,11 +60,52 @@ resurrect a comment already posted; editing that line does surface it again.
 
 ## Install
 
-Add the API key as a repository secret named `OPENROUTER_API_KEY`, then:
+### GitHub App
+
+For a PRism server that runs the App (see [Host your own](#host-your-own)):
+
+1. On its page, choose **Install on GitHub** and pick the repositories.
+2. GitHub sends you back to the settings page. Choose a provider, paste an API
+   key, and pick two models. Both are tested before anything is saved.
+3. Open a pull request. The review arrives as comments.
+
+Until a key is added, PRism leaves one comment with a link to the settings page
+and calls no model. Nobody else pays for your reviews, and you never pay for
+theirs.
+
+The App also learns your team's conventions from merged pull requests, and the
+settings page lets you switch learned rules off and write your own.
+
+Who can do what: anyone with write access to a repository can manage its rules.
+The API key can only be changed by someone who administers **every** repository
+in the installation, because it pays for all of them.
+
+### Command line
+
+The package is not on npm yet, so install it from source:
+
+```bash
+git clone https://github.com/MohitSAGAR11/PRism prism
+cd prism && npm install && npm run build:cli
+npm install --global ./cli
+```
+
+```bash
+prism-reviewer init                  # save a key, choose models
+prism-reviewer review                # your local changes
+prism-reviewer review owner/repo#123 # a pull request; prints, posts nothing
+```
+
+See [`cli/README.md`](cli/README.md) for the rest, including local models.
+
+### GitHub Action
+
+`prism-reviewer setup` writes this workflow and can store the secret for you.
+By hand, add the key as a repository secret named `PRISM_API_KEY`, then:
 
 ```yaml
-# .github/workflows/review.yml
-name: AI review
+# .github/workflows/prism.yml
+name: PRism review
 on:
   pull_request_target:
     types: [opened, synchronize, reopened]
@@ -69,22 +115,21 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: ai-review-${{ github.event.pull_request.number }}
+  group: prism-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
   review:
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4   # no `ref:` -- see Security
-      - uses: your-org/pr-reviewer@v1
+    steps:                # no checkout needed -- see Security
+      - uses: MohitSAGAR11/PRism@main
         with:
-          openrouter-api-key: ${{ secrets.OPENROUTER_API_KEY }}
-          github-token: ${{ github.token }}
+          api-key: ${{ secrets.PRISM_API_KEY }}
+          # base-url: https://api.openai.com/v1   # default: OpenRouter
+          # model: gpt-5.5                        # required with another base-url
 ```
 
-This repo's own [`.github/workflows/review.yml`](.github/workflows/review.yml) is
-the same thing with the security constraints commented inline.
+Workflows that pass `openrouter-api-key` keep working.
 
 ## Configure
 
@@ -107,6 +152,10 @@ like `sevrity_threshold` fails loudly instead of being silently ignored.
 | `focus` | `[]` | Categories to weight. Others surface only at high/critical. |
 | `custom_rules` | `[]` | Repo-specific rules, always reportable at medium+. |
 
+With the App, the key and models come from the settings page. With the App and
+under `pull_request_target`, this file is read from the **base** branch, so a pull
+request cannot change how it is reviewed or what it costs you.
+
 Action inputs override the file, so a workflow can tune a repo without
 committing to it. Every key above has a kebab-case input equivalent — see
 [`action.yml`](action.yml).
@@ -120,32 +169,33 @@ check when it isn't the same model marking its own work.
 
 ### A note on `fallback_models`
 
-OpenRouter only routes a request to endpoints supporting **every** parameter it
+OpenRouter only; other providers ignore it. OpenRouter only routes a request to endpoints supporting **every** parameter it
 asks for. So the request is shaped to the *weakest* model in
 `[model, ...fallback_models]` — otherwise a parameter the fallback can't honour
 wouldn't degrade the fallback, it would remove it, and the failover you
 configured would silently not exist. If you'd rather have the stronger output
 mode than the failover, leave `fallback_models` empty.
 
-## Local use
+## Working on PRism itself
+
+From a checkout, `npm run review` and `npm run learn` run the command line from
+source, and read `.env`:
 
 ```bash
 cp .env.example .env      # then put your key in it
-# or: export OPENROUTER_API_KEY=sk-or-v1-...
 
 npm run review -- 'owner/repo#123'           # dry run, prints to stdout
 npm run review -- 'owner/repo#123' --post    # actually comment
-npm run review -- 'owner/repo#123' --model x --severity high
+npm run learn -- learn owner/repo --server   # into the server's database
 ```
 
-Dry-run by default, because the CLI exists for iterating on prompts against real
-PRs and iterating shouldn't spam a real thread.
+Dry-run by default, because iterating on prompts shouldn't spam a real thread.
 
-`.env` is read by the local tools (never by the Action, which takes its inputs
-from the workflow). A real environment variable always wins over the file. You
-do **not** need a `GITHUB_TOKEN`: with none set, the tools shell out to
-`gh auth token` and reuse your `gh auth login` session — which needs the `repo`
-scope if you intend to `--post`.
+A real environment variable always wins over `.env`. You do **not** need a
+`GITHUB_TOKEN`: with none set, the tools use `gh auth token` and reuse your
+`gh auth login` session, which needs the `repo` scope if you intend to `--post`.
+The published command line never reads a `.env` file, so a key in a project you
+happen to be in is not picked up.
 
 Two tools worth knowing:
 
@@ -226,15 +276,45 @@ npm run seed:samples                                  # every sample
 npm run seed:samples -- https://github.com/o/r/pull/1 # one PR
 ```
 
-### Deploy (Docker / Railway)
+## Host your own
+
+One Docker service runs the App, the settings page and the demo. Without the
+`GITHUB_APP_*` variables it runs the demo alone.
+
+1. **Create a GitHub App** (Settings → Developer settings → GitHub Apps).
+   Permissions: Contents *read*, Metadata *read*, Pull requests *read and write*.
+   Events: *Pull request*. Tick *Request user authorization (OAuth) during
+   installation*. To let other accounts install it, choose *Any account*.
+2. **Create a MongoDB database**, such as a free Atlas cluster.
+3. **Deploy on Render:** New → Blueprint → this repository. It reads
+   [`render.yaml`](render.yaml) and asks for the values below.
+4. **Point the App at it**, with the address Render gives you:
+   - Webhook URL: `https://<address>/api/github/webhook`
+   - Callback URL: `https://<address>/api/auth/github/callback`
+
+| Variable | Required | Notes |
+|---|---|---|
+| `GITHUB_APP_ID` | yes | From the App's page. Turns App mode on. |
+| `GITHUB_APP_PRIVATE_KEY` | yes | The `.pem`, as one line with `\n` for each newline. |
+| `GITHUB_WEBHOOK_SECRET` | yes | 16+ characters, the same as in the App. |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `SESSION_SECRET` | for the settings page | All three or none. |
+| `MONGODB_URL` | recommended | Without it, rules and keys vanish on restart. |
+| `ENCRYPTION_KEY` | with `MONGODB_URL` | 32+ characters. Encrypts saved API keys (AES-256-GCM). Keep a copy: if it changes, every key has to be entered again. |
+| `PUBLIC_URL` | no | For links in comments. Render's address is found automatically. |
+| `APP_REVIEWS_PER_DAY` | no | Per installation, default 100. Failed attempts count, and a restart resets it. |
+
+The server only calls provider addresses that resolve to public IPs over https,
+so a saved URL cannot reach your private network.
+
+### The demo, and other hosts
 
 ```bash
 docker build -t prism-demo .
 docker run --rm -p 8787:8787 --env-file .env prism-demo
 ```
 
-`.env` is excluded by `.dockerignore` and never enters the image. On Railway,
-deploy the repo (it picks up `Dockerfile` and `railway.json`) and set:
+`.env` is excluded by `.dockerignore` and never enters the image. Railway picks up
+`Dockerfile` and `railway.json`. The demo reads:
 
 | Variable | Required | Notes |
 |---|---|---|
@@ -247,9 +327,10 @@ Everything in the table above is optional.
 
 ## Cost
 
-Read from OpenRouter's own `usage.cost` and reported in both the PR summary and
+With OpenRouter, read from its own `usage.cost` and reported in both the PR summary and
 the Action step summary — never estimated from a local price table, which would
-drift out of date across every model you can route to.
+drift out of date across every model you can route to. Other providers do not
+report a cost, so only token counts are shown.
 
 - **Pass 1** scales with diff size plus file bodies. The dominant cost.
 - **Pass 2** is one small call per candidate finding. Cheap individually, but a
@@ -278,8 +359,8 @@ This reviewer reads the diff and file contents through the GitHub API and
 executes nothing from the pull request. Concretely:
 
 - Keep `permissions: contents: read`. Never `write`.
-- Let `actions/checkout` take the **base** revision, which is its default under
-  `pull_request_target`. Do **not** add
+- It needs no `actions/checkout`. If you add one for another step, let it take the
+  **base** revision, its default under `pull_request_target`. Do **not** add
   `ref: ${{ github.event.pull_request.head.sha }}`.
 - Do **not** add an install or build step — either would execute scripts from
   the PR branch in a job holding your secrets. The Action runs from the
@@ -302,7 +383,8 @@ successful injection is a wrong comment.
 npm install
 npm run typecheck
 npm test
-npm run build       # rebuilds dist/
+npm run build       # rebuilds dist/ (the Action)
+npm run build:cli   # rebuilds cli/dist/ (the npm package, not committed)
 ```
 
 `dist/` is committed, because the Action runtime loads `dist/index.js` directly
@@ -313,5 +395,4 @@ that does nothing.
 ## Non-goals
 
 No approving or requesting changes — comment-only, by design. No repo-wide
-agentic exploration. No `@bot` reply conversations: an Action cannot listen for
-webhooks, so that needs a hosted service.
+agentic exploration. No `@bot` reply conversations.

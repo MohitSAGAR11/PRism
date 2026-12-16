@@ -1,6 +1,6 @@
-import type { GitHubClient, RepoRef } from "../github/client.js";
 import { renderHunksForPrompt, type ParsedFile } from "../github/diff.js";
-import { getFileContent, numberLines } from "../github/pr.js";
+import { numberLines } from "../github/pr.js";
+import type { ReviewSource } from "../review/source.js";
 import { estimateTokens } from "../util/tokens.js";
 
 export interface FileContext {
@@ -50,15 +50,13 @@ export function renderFileContext(ctx: FileContext): string {
 }
 
 export async function buildFileContexts(
-  gh: GitHubClient,
-  ref: RepoRef,
-  headSha: string,
+  source: Pick<ReviewSource, "readFile">,
   files: ParsedFile[],
 ): Promise<FileContext[]> {
   const contexts = await Promise.all(
     files.map(async (file): Promise<FileContext> => {
       const renderedDiff = renderHunksForPrompt(file);
-      const raw = await getFileContent(gh, ref, file.path, headSha);
+      const raw = await source.readFile(file.path);
       const numberedContent = raw === null ? null : numberLines(raw);
       const ctx: FileContext = { file, numberedContent, renderedDiff, tokens: 0 };
       ctx.tokens = estimateTokens(renderFileContext(ctx));

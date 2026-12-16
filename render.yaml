@@ -1,21 +1,21 @@
-# Render Blueprint for the PRism web demo (one Docker service = API + web UI).
-# Dashboard -> New -> Blueprint -> pick this repo. Secrets marked `sync: false`
-# are prompted for in the dashboard and never live in the repo.
+# Render Blueprint: the GitHub App, its settings page and the web demo, as one
+# Docker service. Dashboard -> New -> Blueprint -> pick this repository. Render
+# asks for the `sync: false` values; they never live in the repository.
+# README "Host your own" explains where each one comes from.
+#
+# Keep it at one instance: the demo's limits and cache are in memory.
 services:
   - type: web
     name: prism-demo
     runtime: docker
-    plan: starter
+    # The free plan sleeps when idle. That is fine for the demo, but a sleeping
+    # server misses webhooks: use `starter` (paid) to run the GitHub App.
+    plan: free
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
-      - key: OPENROUTER_API_KEY
-        sync: false
-      - key: GITHUB_TOKEN
-        sync: false
-      - key: TRUST_PROXY
-        value: "1"
+      # The GitHub App
       - key: GITHUB_APP_ID
         sync: false
       - key: GITHUB_APP_PRIVATE_KEY
@@ -26,7 +26,24 @@ services:
         sync: false
       - key: GITHUB_CLIENT_SECRET
         sync: false
-      - key: SESSION_SECRET
-        sync: false
+      # Storage for rules and encrypted API keys
       - key: MONGODB_URL
         sync: false
+      # Encrypts users' API keys. If it is ever lost or changed, saved keys
+      # cannot be read and everyone has to enter theirs again.
+      - key: ENCRYPTION_KEY
+        generateValue: true
+      # Signs the sign-in cookie. Changing it signs everyone out.
+      - key: SESSION_SECRET
+        generateValue: true
+      # Reviews per installation per day
+      - key: APP_REVIEWS_PER_DAY
+        value: "100"
+      # The web demo only. Reviews by the App never use this key. Leave it empty
+      # and demo visitors bring their own.
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: TRUST_PROXY
+        value: "1"

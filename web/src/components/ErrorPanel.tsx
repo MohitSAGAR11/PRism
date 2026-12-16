@@ -45,7 +45,7 @@ export function ErrorPanel({ error, onRetry, onUseOwnKey }: ErrorPanelProps) {
   const retryable = ["busy", "github_error", "timeout", "network", "internal", "rate_limited", "model_error"].includes(
     error.code,
   );
-  const pointsToAction = ["private_repo", "too_large"].includes(error.code);
+  const pointsToInstall = ["private_repo", "too_large"].includes(error.code);
 
   return (
     <div className="error-panel" role="alert" data-code={error.code}>
@@ -62,9 +62,9 @@ export function ErrorPanel({ error, onRetry, onUseOwnKey }: ErrorPanelProps) {
             {left > 0 ? `Try again in ${clock(left)}` : "Try again"}
           </button>
         )}
-        {pointsToAction && (
+        {pointsToInstall && (
           <a className="btn btn-primary" href="#install">
-            Install the Action
+            Install PRism
           </a>
         )}
       </div>

@@ -11,7 +11,7 @@ import {
 } from "../src/conventions/triggers.js";
 import { FakeGitHubApp, fakeGitHub, fakeState } from "./helpers/fake-github.js";
 
-function setup(outcome: "learned" | "unchanged" | "fail" = "learned") {
+function setup(outcome: "learned" | "unchanged" | "fail" = "learned", hasKey = true) {
   const calls: Array<{ scope: string; maxAge: number }> = [];
   const learner = {
     learnIfStale: vi.fn(async (target: LearnTarget, maxAge: number) => {
@@ -27,6 +27,7 @@ function setup(outcome: "learned" | "unchanged" | "fail" = "learned") {
     github,
     store,
     publicReader: fakeGitHub(fakeState()),
+    extractorFor: async () => (hasKey ? async () => [] : null),
     log: () => {},
   });
   return { triggers, store, calls, github };
@@ -42,9 +43,18 @@ describe("LearningTriggers", () => {
     await triggers.onMerged(1, "o/app");
     expect(calls).toEqual([
       { scope: "installation:1:o/app", maxAge: TARGET_COOLDOWN_MS },
-      { scope: "public:redis/redis", maxAge: SOURCE_MAX_AGE_MS },
+      { scope: "installation:1:redis/redis", maxAge: SOURCE_MAX_AGE_MS },
       { scope: "installation:1:o/standards", maxAge: SOURCE_MAX_AGE_MS },
     ]);
+  });
+
+  it("learns nothing for an installation without an API key", async () => {
+    const { triggers, store, calls } = setup("learned", false);
+    await store.saveSources(1, "o/app", [{ repository: "redis/redis", visibility: "public" }]);
+    await triggers.onMerged(1, "o/app");
+    await triggers.refreshPublicSources();
+    expect(await triggers.learnNow(1, "o/app")).toEqual({ status: "skipped", reason: "no API key has been added yet" });
+    expect(calls).toEqual([]);
   });
 
   it("on install: learns at most the first N repositories", async () => {

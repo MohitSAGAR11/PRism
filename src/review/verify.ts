@@ -3,7 +3,9 @@ import type { Config } from "../config.js";
 import { renderFileContext, type FileContext } from "../context/collect.js";
 import { addUsage, ZERO_USAGE, type Usage } from "../llm/client.js";
 import { completeStructured } from "../llm/complete.js";
+import type { ModelProvider } from "../llm/provider.js";
 import { mapPool } from "../util/pool.js";
+import { redactSecrets } from "../util/redact.js";
 import { buildVerifySystemPrompt, buildVerifyUserPrompt } from "./prompt.js";
 import { clampConfidence, VerdictSchema, type ReviewedFinding } from "./schema.js";
 
@@ -11,7 +13,7 @@ const VERIFY_CONCURRENCY = 4;
 
 export interface VerifyOptions {
   client: OpenAI;
-  openRouterKey: string;
+  provider: ModelProvider;
   cfg: Config;
   findings: ReviewedFinding[];
   contextsByPath: Map<string, FileContext>;
@@ -27,6 +29,8 @@ export interface VerifyResult {
   refuted: ReviewedFinding[];
   usage: Usage;
   servedBy: Set<string>;
+  /** One message per finding whose check could not run. */
+  errors: string[];
 }
 
 /**
@@ -47,6 +51,7 @@ export async function verify(opts: VerifyOptions): Promise<VerifyResult> {
   const servedBy = new Set<string>();
   let usage = ZERO_USAGE;
 
+  const errors: string[] = [];
   const verdicts = await mapPool(opts.findings, VERIFY_CONCURRENCY, async (finding, i) => {
     opts.onProgress?.(`verifying ${i + 1}/${opts.findings.length}: ${finding.title}`);
     const ctx = opts.contextsByPath.get(finding.file);
@@ -54,7 +59,7 @@ export async function verify(opts: VerifyOptions): Promise<VerifyResult> {
     try {
       const result = await completeStructured({
         client: opts.client,
-        apiKey: opts.openRouterKey,
+        provider: opts.provider,
         model: opts.cfg.verifyModel,
         fallbackModels: opts.cfg.fallbackModels,
         system,
@@ -69,9 +74,9 @@ export async function verify(opts: VerifyOptions): Promise<VerifyResult> {
     } catch (err) {
       // Keep the reason visible: a silent failure here quietly demotes every
       // finding below the reporting bar.
-      opts.onProgress?.(
-        `verification failed for "${finding.title}": ${err instanceof Error ? err.message : String(err)}`,
-      );
+      const message = redactSecrets(err instanceof Error ? err.message : String(err));
+      errors.push(message);
+      opts.onProgress?.(`verification failed for "${finding.title}": ${message}`);
       opts.onVerdict?.(finding, false, "verification call failed; confidence capped");
       return null;
     }
@@ -114,5 +119,5 @@ export async function verify(opts: VerifyOptions): Promise<VerifyResult> {
     });
   }
 
-  return { survivors, refuted, usage, servedBy };
+  return { survivors, refuted, usage, servedBy, errors };
 }

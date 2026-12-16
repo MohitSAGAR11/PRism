@@ -90,10 +90,15 @@ export interface ConventionStore {
   saveSources(installationId: number, repository: string, sources: ConventionSource[]): Promise<RepoSettings>;
   setRuleDisabled(installationId: number, repository: string, key: string, disabled: boolean): Promise<void>;
 
-  /** Public repositories at least one installation uses as a source. */
-  listPublicSources(): Promise<string[]>;
+  /** Each public repository an installation uses as a source, once per installation. */
+  listPublicSources(): Promise<PublicSource[]>;
   /** The App was uninstalled: drop everything that belonged to that installation. */
   deleteInstallation(installationId: number): Promise<void>;
+}
+
+export interface PublicSource {
+  installationId: number;
+  repository: string;
 }
 
 /** Upper bound on learned rules a repository may switch off. */

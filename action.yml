@@ -1,14 +1,20 @@
-name: "AI PR Reviewer"
-description: "Review a pull request with an LLM via OpenRouter and post inline comments."
-author: "ai-pr-reviewer"
+name: "PRism AI code review"
+description: "Review pull requests with the models you choose and post the findings that survive a second look."
+author: "PRism"
 branding:
   icon: "eye"
   color: "purple"
 
 inputs:
+  api-key:
+    description: "API key for your model provider. Store it as a repository secret."
+    required: false
+  base-url:
+    description: "Any OpenAI-compatible API, e.g. https://api.openai.com/v1. Defaults to OpenRouter. Set model too when you change it."
+    required: false
   openrouter-api-key:
-    description: "OpenRouter API key. Store it as a repository secret."
-    required: true
+    description: "The same as api-key, for OpenRouter. Kept for existing workflows."
+    required: false
   github-token:
     description: "Token used to read the PR and post the review."
     required: true
@@ -17,16 +23,16 @@ inputs:
     description: "PR number. Defaults to the number in the event payload."
     required: false
   model:
-    description: "OpenRouter model slug for the find pass, e.g. z-ai/glm-5.3-flash."
+    description: "Model that finds issues, as your provider names it, e.g. z-ai/glm-5.3-flash on OpenRouter."
     required: false
   verify-model:
     description: "Model for the verify pass. Defaults to the find model. A different model here gives an independent second opinion."
     required: false
   fallback-models:
-    description: "Comma-separated models OpenRouter falls back to if the primary is unavailable."
+    description: "Comma-separated models to fall back to if the first is unavailable. OpenRouter only."
     required: false
   effort:
-    description: "Reasoning effort: low, medium or high."
+    description: "Reasoning effort: low, medium or high. OpenRouter only."
     required: false
   severity-threshold:
     description: "Minimum severity for an inline comment: low, medium, high or critical."
@@ -54,7 +60,7 @@ outputs:
   inline-comments:
     description: "Number of inline comments posted."
   cost-usd:
-    description: "Total OpenRouter spend for this review, as reported by OpenRouter."
+    description: "What the review cost, as reported by OpenRouter. Empty for providers that do not report it."
   models:
     description: "Comma-separated models that actually served the requests."
 

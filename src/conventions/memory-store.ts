@@ -8,6 +8,7 @@ import {
   type ConventionStore,
   type CustomRulePatch,
   type LearnedState,
+  type PublicSource,
   type RepoSettings,
   type RuleInput,
   type TeamRule,
@@ -128,16 +129,16 @@ export class MemoryConventionStore implements ConventionStore {
     this.settings.set(k, { ...current, disabledRules, updatedAt: this.now() });
   }
 
-  async listPublicSources(): Promise<string[]> {
-    const byLower = new Map<string, string>();
-    for (const s of this.settings.values()) {
-      for (const src of s.sources) {
-        if (src.visibility === "public" && !byLower.has(src.repository.toLowerCase())) {
-          byLower.set(src.repository.toLowerCase(), src.repository);
-        }
+  async listPublicSources(): Promise<PublicSource[]> {
+    const found = new Map<string, PublicSource>();
+    for (const [key, s] of this.settings) {
+      const installationId = Number(key.slice(0, key.indexOf(":")));
+      for (const { repository, visibility } of s.sources) {
+        const id = settingsKey(installationId, repository);
+        if (visibility === "public" && !found.has(id)) found.set(id, { installationId, repository });
       }
     }
-    return [...byLower.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, name]) => name);
+    return [...found.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, source]) => source);
   }
 
   async deleteInstallation(installationId: number): Promise<void> {

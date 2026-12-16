@@ -1,0 +1,260 @@
+/* PRism. Midnight vault with gilded ledger lines: an obsidian surface stack,
+   a didone display serif against Inter, one copper accent, and a gilded
+   gradient that only ever touches data. Pills for controls, 10px cards,
+   hairlines instead of shadows. */
+
+:root {
+  color-scheme: dark;
+
+  /* Surface stack */
+  --obsidian: #08080a;
+  --onyx: #040406;
+  --carbon: #121317;
+  --graphite: #1c1d22;
+  --slate: #2e3038;
+  --smoke: #464853;
+
+  /* Ink ramp */
+  --ash: #5e616e;
+  --steel: #777a88;
+  --fog: #9194a1;
+  --mist: #acafb9;
+  --silver: #c7c9d1;
+  --bone: #e2e3e9;
+  --white: #ffffff;
+
+  /* The one hue, and the data-only gilding */
+  --copper: #cc9166;
+  --copper-soft: rgb(204 145 102 / 0.14);
+  --copper-line: rgb(204 145 102 / 0.42);
+  --gilded: linear-gradient(103deg, rgb(174 147 87), rgb(255 240 204) 40%, rgb(174 147 87) 70%, rgb(189 157 79 / 0));
+  --gilded-solid: linear-gradient(103deg, rgb(174 147 87), rgb(255 240 204) 45%, rgb(174 147 87));
+
+  /* Semantic signals, desaturated so they read on dark without vibrating */
+  --sev-critical: #e0806f;
+  --sev-high: #cc9166;
+  --sev-medium: #bfae86;
+  --sev-low: #8b8fa0;
+  --ok: #93b8a0;
+  --bad: #e0806f;
+  --add-bg: rgb(147 184 160 / 0.08);
+  --add-ink: #93b8a0;
+  --del-bg: rgb(224 128 111 / 0.08);
+  --del-ink: #e0806f;
+
+  /* Type */
+  --serif: "Playfair Display Variable", "Playfair Display", Georgia, serif;
+  --sans: "Inter Variable", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono Variable", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  --text-display: clamp(2.75rem, 1.1rem + 4.6vw, 5.25rem);
+  --text-heading: clamp(2.25rem, 1.4rem + 2.4vw, 3.25rem);
+  --text-heading-sm: clamp(1.75rem, 1.3rem + 1.3vw, 2.25rem);
+  --text-title: 1.75rem;
+
+  /* Shape and rhythm */
+  --page: 1216px;
+  --gutter: clamp(20px, 4vw, 32px);
+  --section: clamp(96px, 6rem + 4vw, 160px);
+  --radius-card: 10px;
+  --radius-nav: 2px;
+  --pill: 9999px;
+  --ring: rgb(255 255 255 / 0.2) 0 0 0 1px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --fast: 160ms;
+  --med: 320ms;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-padding-top: 88px;
+  scroll-behavior: smooth;
+  background: var(--obsidian);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--obsidian);
+  color: var(--bone);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.5;
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  caret-color: var(--copper);
+  scrollbar-color: var(--slate) var(--obsidian);
+  overflow-x: hidden;
+}
+
+::selection {
+  background: rgb(204 145 102 / 0.38);
+  color: var(--white);
+}
+
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+::-webkit-scrollbar-track {
+  background: var(--obsidian);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--slate);
+  border: 3px solid var(--obsidian);
+  border-radius: var(--pill);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--smoke);
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+figure,
+dl,
+dd,
+ol,
+ul,
+pre {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+img,
+svg,
+canvas {
+  display: block;
+}
+
+a {
+  color: var(--copper);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--copper-line);
+  transition:
+    color var(--fast) ease,
+    text-decoration-color var(--fast) ease;
+}
+a:hover {
+  text-decoration-color: currentColor;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--copper);
+  outline-offset: 3px;
+}
+
+code,
+pre,
+.mono {
+  font-family: var(--mono);
+  font-feature-settings: "calt" 0;
+}
+
+:not(pre) > code {
+  padding: 0.1em 0.4em;
+  border-radius: 4px;
+  background: var(--graphite);
+  color: var(--silver);
+  font-size: 0.88em;
+}
+
+.serif {
+  font-family: var(--serif);
+  font-weight: 400;
+  letter-spacing: 0.01em;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.skip {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 100;
+  padding: 10px 18px;
+  border-radius: var(--pill);
+  background: var(--white);
+  color: #000;
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  transform: translateY(-160%);
+  transition: transform var(--fast) var(--ease-out);
+}
+.skip:focus-visible {
+  transform: none;
+}
+
+.wrap {
+  width: min(100% - 2 * var(--gutter), var(--page));
+  margin-inline: auto;
+}
+
+/* Reveal: visible by default; hidden only once motion is allowed. */
+.reveal-ready [data-reveal] {
+  opacity: 0;
+  transform: translateY(14px);
+  filter: blur(4px);
+  transition:
+    opacity 700ms var(--ease-out),
+    transform 900ms var(--ease-out),
+    filter 700ms var(--ease-out);
+}
+.reveal-ready [data-reveal].is-in {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}

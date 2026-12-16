@@ -1,3 +1,4 @@
+import { describeModelError, ModelUnavailableError } from "../llm/errors.js";
 import type { GitHubClient, RepoRef } from "./client.js";
 
 /**
@@ -25,14 +26,34 @@ export function failureBody(headSha: string, reason: string): string {
   ].join("\n");
 }
 
-export async function reportFailure(
+/** The App is installed, but nobody has given it an API key yet. */
+export function setupBody(installationId: number, publicUrl?: string): string {
+  const addKey = publicUrl
+    ? `[Add an API key](${publicUrl}/setup?installation_id=${installationId})`
+    : "Add an API key on PRism's setup page";
+  return [
+    FAILURE_MARKER,
+    "## PRism needs an API key",
+    "",
+    `PRism is installed here but has no model to review with. ${addKey} and choose your models, ` +
+      "then push a commit to get a review.",
+    "",
+    "This takes someone who administers every repository PRism is installed on.",
+  ].join("\n");
+}
+
+export function reportFailure(
   gh: GitHubClient,
   ref: RepoRef,
   pull: number,
   headSha: string,
   reason: string,
 ): Promise<void> {
-  const body = failureBody(headSha, reason);
+  return putStatusComment(gh, ref, pull, failureBody(headSha, reason));
+}
+
+/** Create the one status comment, or update it in place. */
+export async function putStatusComment(gh: GitHubClient, ref: RepoRef, pull: number, body: string): Promise<void> {
   const existing = await findFailureComment(gh, ref, pull);
   if (existing) {
     await gh.issues.updateComment({ ...ref, comment_id: existing, body });
@@ -53,6 +74,7 @@ export async function clearFailure(gh: GitHubClient, ref: RepoRef, pull: number)
 export function describeFailure(err: unknown): string {
   const status = (err as { status?: unknown } | null)?.status;
   const message = err instanceof Error ? err.message : String(err);
+  if (err instanceof ModelUnavailableError) return describeModelError(err.detail);
   if (status === 401 || status === 403) return "GitHub refused access. Check the App's permissions on this repository.";
   if (/\b(402|credits?)\b/i.test(message)) return "the model provider account is out of credits.";
   if (/\b429\b|rate.?limit/i.test(message)) return "the model provider is rate limiting. It will work on a later push.";

@@ -2,6 +2,7 @@ import type { Config } from "../config.js";
 import type { SkippedFile } from "../context/filters.js";
 import type { ParsedFile } from "../github/diff.js";
 import { formatUsage, type Usage } from "../llm/client.js";
+import { describeModelError } from "../llm/errors.js";
 import { fingerprintMarker, meetsBar, rankFindings, type ReviewedFinding } from "./schema.js";
 
 export const SUMMARY_MARKER = "<!-- ai-review:summary -->";
@@ -215,7 +216,8 @@ export function renderSummary(opts: SummaryOptions): string {
     sections.push(
       "### Review errors\n\n" +
         opts.failures
-          .map((f) => "- `" + f.paths.join("`, `") + "` - " + f.error)
+          // The provider's own words can name the account; the log has them.
+          .map((f) => "- `" + f.paths.join("`, `") + "` - " + describeModelError(f.error))
           .join("\n"),
     );
   }
@@ -235,19 +237,4 @@ export function renderSummary(opts: SummaryOptions): string {
 
   sections.push(footer.join("\n"));
   return sections.join("\n\n");
-}
-
-/** Render the whole review as plain text for the local CLI. */
-export function renderForTerminal(split: SplitResult, summary: string): string {
-  const lines: string[] = [];
-  for (const c of split.inline) {
-    lines.push("=".repeat(72));
-    lines.push(c.path + ":" + String(c.line));
-    lines.push("-".repeat(72));
-    lines.push(c.body.replace(/\n*<!-- ai-review:fp=[0-9a-f]+ -->/, ""));
-    lines.push("");
-  }
-  lines.push("=".repeat(72));
-  lines.push(summary);
-  return lines.join("\n");
 }

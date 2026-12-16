@@ -15,10 +15,10 @@ OpenAI, Groq, Together and any other OpenAI-compatible URL work.
 
 <p align="center">
   <a href="https://mohitsagar11.github.io/videos/prism.mp4">
-    <img src="docs/demo.jpg" alt="PRism: 20-second demo video, click to play" width="760">
+    <img src="docs/demo.jpg" alt="PRism: 25-second demo video, click to play" width="760">
   </a>
   <br>
-  <sub>▶ 20-second demo (click the image to play) · file: <a href="docs/demo.mp4"><code>docs/demo.mp4</code></a></sub>
+  <sub>▶ 25-second demo (click the image to play) · file: <a href="docs/demo.mp4"><code>docs/demo.mp4</code></a></sub>
 </p>
 
 ---

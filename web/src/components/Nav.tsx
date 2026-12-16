@@ -1,25 +1,27 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LOGIN_URL, type AuthState } from "../auth";
+import { InstallLink } from "./InstallLink";
 import { GitHubIcon, Wordmark } from "./Wordmark";
 
 const ITEMS = [
-  { id: "top", label: "Try it" },
-  { id: "review", label: "Results" },
-  { id: "how", label: "How it works" },
-  { id: "install", label: "Install" },
+  { id: "proof", label: "What it posts" },
+  { id: "setup", label: "Set up" },
+  { id: "safety", label: "Safety" },
+  { id: "try", label: "Try it" },
+  { id: "faq", label: "FAQ" },
 ] as const;
 
 type SectionId = (typeof ITEMS)[number]["id"];
 
-/** Which section owns the middle of the viewport. */
-function useActiveSection(): SectionId {
-  const [active, setActive] = useState<SectionId>("top");
+/** Which section owns the middle of the viewport, or null between the linked ones. */
+function useActiveSection(): SectionId | null {
+  const [active, setActive] = useState<SectionId | null>(null);
   useEffect(() => {
     const visible = new Map<string, number>();
     const io = new IntersectionObserver(
       (entries) => {
         for (const e of entries) visible.set(e.target.id, e.isIntersecting ? e.intersectionRatio : 0);
-        let best: SectionId = "top";
+        let best: SectionId | null = null;
         let bestRatio = 0;
         for (const item of ITEMS) {
           const r = visible.get(item.id) ?? 0;
@@ -28,7 +30,7 @@ function useActiveSection(): SectionId {
             bestRatio = r;
           }
         }
-        if (bestRatio > 0) setActive(best);
+        setActive(best);
       },
       { rootMargin: "-45% 0px -45% 0px", threshold: [0, 0.01, 0.5, 1] },
     );
@@ -85,7 +87,7 @@ export function Nav({ auth, installUrl }: NavProps) {
   useLayoutEffect(() => {
     const measure = (): void => {
       const link = listRef.current?.querySelector<HTMLElement>(`[data-id="${active}"]`);
-      if (link) setRule({ x: link.offsetLeft, w: link.offsetWidth });
+      setRule(link ? { x: link.offsetLeft, w: link.offsetWidth } : null);
     };
     measure();
     window.addEventListener("resize", measure);
@@ -116,11 +118,7 @@ export function Nav({ auth, installUrl }: NavProps) {
         </nav>
         <div className="topbar-actions">
           <AccountAction auth={auth} />
-          {installUrl && (
-            <a className="btn btn-ghost btn-small" href={installUrl}>
-              Install on GitHub
-            </a>
-          )}
+          <InstallLink installUrl={installUrl} className="btn btn-ghost btn-small" icon={false} />
           <a
             className="icon-link"
             href="https://github.com/MohitSAGAR11/PRism"

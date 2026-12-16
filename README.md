@@ -7,6 +7,10 @@ survives: inline where it can anchor the comment, in a summary where it can't.
 You bring the API key and choose the models. [OpenRouter](https://openrouter.ai),
 OpenAI, Groq, Together and any other OpenAI-compatible URL work.
 
+**[Install it on GitHub](https://github.com/apps/prismai-bot/installations/new)**
+· [See how it works](https://prism-demo-0cud.onrender.com) (the free server can
+take a minute to wake up)
+
 | | Best for | Set up |
 |---|---|---|
 | **GitHub App** | a whole account or organization | install, then paste a key on the settings page |
@@ -69,9 +73,9 @@ does not cover.
 
 ### GitHub App
 
-For a PRism server that runs the App (see [Host your own](#host-your-own)):
-
-1. On its page, choose **Install on GitHub** and pick the repositories.
+1. [Install PRism](https://github.com/apps/prismai-bot/installations/new) and
+   pick the repositories. To run your own server instead, see
+   [Host your own](#host-your-own).
 2. GitHub sends you back to the settings page. Choose a provider, paste an API
    key, and pick two models. Both are tested before anything is saved.
 3. Open a pull request. The review arrives as comments.
@@ -221,9 +225,9 @@ See [TESTING.md](TESTING.md) for how to exercise every feature, cheapest first.
 
 ## Web demo
 
-A small server plus a web page: paste a public pull request URL, watch the two
-passes run, and see every candidate with what happened to it, including the
-ones pass 2 refuted and why. It reuses `run()` from `src/review/run.ts`
+The site explains the App and how to install it, and lets anyone try it first:
+paste a public pull request URL, watch the two passes run, and see every
+candidate with what happened to it, including the ones pass 2 refuted and why. It reuses `run()` from `src/review/run.ts`
 unchanged; the server (`src/server/`) only adds streaming, validation and
 limits, and the page (`web/`, Vite + React) is served by the same process.
 
@@ -309,6 +313,10 @@ One Docker service runs the App, the settings page and the demo. Without the
 | `ENCRYPTION_KEY` | with `MONGODB_URL` | 32+ characters. Encrypts saved API keys (AES-256-GCM). Keep a copy: if it changes, every key has to be entered again. |
 | `PUBLIC_URL` | no | For links in comments. Render's address is found automatically. |
 | `APP_REVIEWS_PER_DAY` | no | Per installation, default 100. Failed attempts count, and a restart resets it. |
+
+GitHub never retries a webhook, and a free host that is asleep misses the first
+one. So after it starts, and every five minutes, the App asks GitHub to resend
+what failed in the last six hours (`src/app/redelivery.ts`).
 
 The server only calls provider addresses that resolve to public IPs over https,
 so a saved URL cannot reach your private network.

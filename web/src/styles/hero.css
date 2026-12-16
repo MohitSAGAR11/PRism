@@ -8,7 +8,7 @@
 }
 
 .eclipse {
-  --stage: clamp(300px, 50vh, 480px);
+  --stage: clamp(250px, 42vh, 460px);
   position: relative;
   height: var(--stage);
 }
@@ -17,8 +17,8 @@
   position: absolute;
   inset: 0;
   /* Feather every edge so the field never ends on a hard line. */
-  mask-image: radial-gradient(ellipse 52% 62% at 50% 50%, #000 58%, transparent 100%);
-  -webkit-mask-image: radial-gradient(ellipse 52% 62% at 50% 50%, #000 58%, transparent 100%);
+  mask-image: radial-gradient(ellipse 52% 50% at 50% 50%, #000 66%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 52% 50% at 50% 50%, #000 66%, transparent 100%);
 }
 
 .eclipse-core {
@@ -47,13 +47,13 @@
 }
 
 .hero-lede {
-  max-width: 46ch;
-  margin: 22px auto 0;
+  max-width: 58ch;
+  margin: 20px auto 0;
   color: var(--fog);
   font-size: clamp(1rem, 0.94rem + 0.3vw, 1.125rem);
   line-height: 1.5;
   letter-spacing: -0.01em;
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 
 /* The URL field and the Review pill read as one unit. */
@@ -190,10 +190,18 @@
   color: var(--copper);
 }
 
-.hero-install {
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
   margin-top: 30px;
+}
+
+.hero-note {
+  margin-top: 20px;
   color: var(--fog);
-  font-size: 14.5px;
+  font-size: 14px;
 }
 
 /* One orchestrated entrance: the copy rises in after the corona decodes. */
@@ -211,9 +219,6 @@
 }
 .reveal-ready .hero-copy > :nth-child(4) {
   animation-delay: 700ms;
-}
-.reveal-ready .hero-copy > :nth-child(5) {
-  animation-delay: 800ms;
 }
 
 @keyframes hero-in {

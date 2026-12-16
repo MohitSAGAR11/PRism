@@ -22,7 +22,7 @@ export function mountWeb(webRoot: string, onMissing: () => void): (app: Hono) =>
     app.use("/*", async (c, next) => {
       await next();
       const isHashedFile = c.req.path.startsWith("/assets/") && !c.res.headers.get("content-type")?.startsWith("text/html");
-      c.header("Cache-Control", isHashedFile && c.res.status === 200 ? "public, max-age=31536000, immutable" : "no-cache");
+      c.header("Cache-Control", isHashedFile && c.res.ok ? "public, max-age=31536000, immutable" : "no-cache");
     });
     app.use("/*", serveStatic({ root: webRoot }));
     app.get("*", (c) => c.html(indexHtml));

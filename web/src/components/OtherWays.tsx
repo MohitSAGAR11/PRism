@@ -1,7 +1,4 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react";
-import { LOGIN_URL, type AuthState } from "../auth";
-import GradientASCII from "../vendor/GradientASCII";
-import { GitHubIcon } from "./Wordmark";
 
 // Until the package is on npm; then this becomes `npx prism-reviewer init`.
 const CLI = `# install from source
@@ -44,12 +41,6 @@ const TABS = [
   { id: "cli", label: "Command line", file: "Terminal", code: CLI },
   { id: "action", label: "GitHub Action", file: ".github/workflows/prism.yml", code: WORKFLOW },
 ] as const;
-
-function SettingsLink({ auth }: { auth: AuthState }) {
-  if (auth.status === "signed-in") return <a href="/setup">Open your settings</a>;
-  if (auth.status === "signed-out") return <a href={LOGIN_URL}>Already installed? Sign in</a>;
-  return null;
-}
 
 function Snippets() {
   const [tab, setTab] = useState(0);
@@ -114,72 +105,19 @@ function Snippets() {
   );
 }
 
-interface InstallProps {
-  auth: AuthState;
-  /** Null when this server runs the demo without a GitHub App. */
-  installUrl: string | null;
-}
-
-export function Install({ auth, installUrl }: InstallProps) {
+/** For people who would rather not install the App. */
+export function OtherWays() {
   return (
-    <section className="section install" id="install" aria-labelledby="install-title">
-      <div className="install-glow" aria-hidden="true">
-        <GradientASCII
-          shape="rise"
-          colors={["#3a2416", "#7d5537", "#cc9166", "#f0d6b6"]}
-          characters=" .:-=+<>{}#"
-          fontFamily='"JetBrains Mono Variable", ui-monospace, Menlo, Consolas, monospace'
-          cellSize={14}
-          density={0.6}
-          glyphOpacity={0.7}
-          gradientOpacity={0.3}
-          glow={0.15}
-          softness={0.7}
-          speed={0.5}
-          grain={0.04}
-          mouseInteraction={false}
-          clickEffect="none"
-        />
-      </div>
-      <div className="wrap install-grid">
-        <div className="install-copy" data-reveal>
-          <h2 id="install-title" className="section-title serif">
-            Put it on every pull request.
+    <section className="section other-ways" id="other-ways" aria-labelledby="other-title">
+      <div className="wrap other-grid">
+        <div data-reveal>
+          <h2 id="other-title" className="section-title-sm serif">
+            Prefer to run it yourself?
           </h2>
-          {installUrl ? (
-            <>
-              <p>
-                Install the GitHub App, paste an API key from OpenRouter, OpenAI, Groq or any OpenAI-compatible provider,
-                and pick two models. Pull requests get a review within minutes of opening. It comments, and never
-                approves, blocks, or runs your code.
-              </p>
-              <div className="install-actions">
-                <a className="btn btn-primary" href={installUrl}>
-                  <GitHubIcon />
-                  Install on GitHub
-                </a>
-                <SettingsLink auth={auth} />
-              </div>
-            </>
-          ) : (
-            <>
-              <p>
-                Add the workflow with a key from OpenRouter, OpenAI, Groq or any OpenAI-compatible provider, or run it
-                from your terminal. It comments, and never approves, blocks, or runs your code.
-              </p>
-              <div className="install-actions">
-                <a
-                  className="btn btn-primary"
-                  href="https://github.com/MohitSAGAR11/PRism"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <GitHubIcon />
-                  Source and docs on GitHub
-                </a>
-              </div>
-            </>
-          )}
+          <p>
+            The same reviewer runs in your terminal, where it can check your work before you push, or as a GitHub Action
+            inside your own workflow. Neither one needs the App or this server.
+          </p>
         </div>
         <Snippets />
       </div>

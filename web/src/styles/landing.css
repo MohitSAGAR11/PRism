@@ -1,0 +1,533 @@
+/* The landing page's own sections: what lands on a pull request, the film,
+   set-up, choices, safety, the demo, questions and the close. Hairlines and
+   type do the structuring; a bordered card means "this is the product". */
+
+.btn-large {
+  min-height: 48px;
+  padding: 14px 26px;
+  font-size: 15px;
+}
+
+.section-title-sm {
+  color: var(--white);
+  font-size: var(--text-heading-sm);
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+main:focus {
+  outline: none;
+}
+
+/* ---- What lands on the pull request ---- */
+
+.proof .section-title {
+  max-width: 14em;
+}
+
+.proof-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
+  align-items: start;
+  gap: 64px;
+  margin-top: 56px;
+}
+
+.proof-posted {
+  overflow: hidden;
+}
+
+.proof-file {
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--graphite);
+  color: var(--fog);
+  font-size: 12.5px;
+}
+
+.proof-posted .diff-scroll {
+  padding-block: 6px;
+}
+
+.proof-comment {
+  display: grid;
+  gap: 12px;
+  margin: 10px 20px;
+  padding: 18px 20px 20px;
+  border: 1px solid var(--slate);
+  border-radius: 8px;
+  background: var(--carbon);
+  color: var(--mist);
+  font-size: 14.5px;
+  line-height: 1.6;
+}
+
+.proof-comment strong,
+.summary-preview strong {
+  color: var(--white);
+  font-weight: 600;
+}
+
+.proof-comment code {
+  overflow-wrap: anywhere;
+}
+
+.proof-comment .suggestion {
+  margin-top: 4px;
+}
+
+.proof-comment .suggestion pre {
+  background: var(--onyx);
+}
+
+.proof-author {
+  font-size: 13.5px;
+}
+
+.proof-bot {
+  margin-left: 4px;
+  padding: 1px 7px;
+  border: 1px solid var(--slate);
+  border-radius: var(--pill);
+  color: var(--fog);
+  font-size: 11px;
+}
+
+.proof-claim {
+  color: var(--white);
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.proof-dropped {
+  display: grid;
+  gap: 18px;
+  color: var(--mist);
+  line-height: 1.6;
+}
+
+.proof-sub {
+  color: var(--white);
+  font-size: var(--text-title);
+  line-height: 1.2;
+}
+
+.proof-struck {
+  color: var(--fog);
+  font-size: 17px;
+  line-height: 1.45;
+}
+
+.proof-struck s {
+  text-decoration-color: var(--copper);
+  text-decoration-thickness: 1.5px;
+}
+
+.proof-quote {
+  margin: 0;
+  color: var(--white);
+  font-family: var(--serif);
+  font-size: 1.3rem;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+
+.proof-source {
+  padding-top: 18px;
+  border-top: 1px solid var(--graphite);
+  color: var(--fog);
+  font-size: 14px;
+}
+
+/* ---- The film ---- */
+
+.film .section-title {
+  text-align: center;
+}
+
+.film-frame {
+  position: relative;
+  max-width: 1000px;
+  margin: 48px auto 0;
+  border: 1px solid var(--graphite);
+  border-radius: var(--radius-card);
+  background: var(--onyx);
+  overflow: hidden;
+}
+
+.film-frame video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+}
+
+.film-play {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 0 clamp(16px, 6%, 64px);
+  border: 0;
+  background: transparent;
+  color: #000;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.film-play svg,
+.film-play span {
+  background: var(--white);
+  transition: background-color var(--fast) ease;
+}
+
+.film-play svg {
+  box-sizing: content-box;
+  padding: 13px 0 13px 20px;
+  margin-right: -10px;
+  border-radius: var(--pill) 0 0 var(--pill);
+}
+
+.film-play span {
+  padding: 13px 24px 13px 8px;
+  border-radius: 0 var(--pill) var(--pill) 0;
+  line-height: 22px;
+}
+
+.film-play:hover svg,
+.film-play:hover span {
+  background: var(--bone);
+}
+
+.film-play:focus-visible {
+  outline-offset: -4px;
+}
+
+/* ---- Set up ---- */
+
+.setup .section-title {
+  max-width: 15em;
+}
+
+.steps {
+  margin-top: 64px;
+}
+
+.step {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  align-items: start;
+  gap: 64px;
+  padding-block: 56px;
+  border-top: 1px solid var(--graphite);
+}
+
+.step-title {
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+  color: var(--white);
+  font-size: var(--text-heading-sm);
+  line-height: 1.15;
+}
+
+.step-n {
+  flex: none;
+  min-width: 0.7em;
+  color: var(--copper);
+}
+
+.step-copy p {
+  max-width: 46ch;
+  margin-top: 18px;
+  color: var(--mist);
+  line-height: 1.6;
+}
+
+.step-copy .step-note {
+  margin-top: 14px;
+  color: var(--fog);
+  font-size: 14px;
+}
+
+.step-actions {
+  margin-top: 26px;
+  font-size: 14.5px;
+}
+
+.permissions {
+  padding: 6px 24px;
+}
+
+.permission {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding-block: 17px;
+}
+
+.permission + .permission {
+  border-top: 1px solid var(--graphite);
+}
+
+.permission dt {
+  color: var(--white);
+}
+
+.permission dd {
+  color: var(--mist);
+  text-align: right;
+}
+
+.permission[data-none] dt,
+.permission[data-none] dd {
+  color: var(--fog);
+}
+
+.form-preview {
+  padding: 28px;
+  user-select: none;
+}
+
+.summary-preview {
+  display: grid;
+  gap: 14px;
+  padding: 24px 28px 28px;
+  color: var(--mist);
+  line-height: 1.7;
+}
+
+.summary-title {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--graphite);
+  color: var(--white);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+/* ---- Your key, models and rules ---- */
+
+.choices-grid,
+.faq-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  align-items: start;
+  gap: 64px;
+}
+
+.choice {
+  padding-block: 28px;
+  border-top: 1px solid var(--graphite);
+}
+
+.choice:last-child {
+  border-bottom: 1px solid var(--graphite);
+}
+
+.choice dt {
+  color: var(--white);
+  font-size: var(--text-title);
+  line-height: 1.2;
+}
+
+.choice dd {
+  max-width: 62ch;
+  margin-top: 10px;
+  color: var(--mist);
+  line-height: 1.6;
+}
+
+/* ---- Safety ---- */
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 48px 64px;
+  margin-top: 56px;
+}
+
+.fact h3 {
+  color: var(--white);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.fact p {
+  max-width: 56ch;
+  margin-top: 8px;
+  color: var(--mist);
+  line-height: 1.6;
+}
+
+.safety-source {
+  margin-top: 48px;
+  padding-top: 24px;
+  border-top: 1px solid var(--graphite);
+  color: var(--mist);
+}
+
+/* ---- The demo ---- */
+
+.try-head {
+  text-align: center;
+}
+
+.try-head > p {
+  margin-top: 18px;
+  color: var(--mist);
+}
+
+.try-result {
+  scroll-margin-top: 88px;
+}
+
+.try-result:not(:empty) {
+  margin-top: 64px;
+}
+
+/* ---- Other ways to run it ---- */
+
+.other-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  align-items: start;
+  gap: 64px;
+}
+
+.other-grid > div > p {
+  max-width: 44ch;
+  margin-top: 18px;
+  color: var(--mist);
+  line-height: 1.6;
+}
+
+/* ---- Questions ---- */
+
+.faq-item {
+  border-top: 1px solid var(--graphite);
+}
+
+.faq-item:last-child {
+  border-bottom: 1px solid var(--graphite);
+}
+
+.faq-item summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding-block: 20px;
+  color: var(--white);
+  font-size: 17px;
+  font-weight: 500;
+  list-style: none;
+  cursor: pointer;
+}
+
+.faq-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq-item summary svg {
+  flex: none;
+  color: var(--copper);
+  transition: transform var(--med) var(--ease-out);
+}
+
+.faq-item[open] summary svg {
+  transform: rotate(45deg);
+}
+
+.faq-item p {
+  max-width: 64ch;
+  padding-bottom: 24px;
+  color: var(--mist);
+  line-height: 1.6;
+}
+
+/* ---- The close ---- */
+
+.closing {
+  position: relative;
+  padding-bottom: 72px;
+  text-align: center;
+}
+
+.closing-glow {
+  position: absolute;
+  inset: 15% 0 -120px;
+  z-index: 0;
+  pointer-events: none;
+  /* Fade in from above and out below: the corona has no edge to land on. */
+  mask-image: linear-gradient(to bottom, transparent, #000 45%, #000 62%, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 45%, #000 62%, transparent);
+}
+
+.closing-copy {
+  position: relative;
+  z-index: 1;
+}
+
+.closing-title {
+  max-width: 12em;
+  margin-inline: auto;
+  color: var(--white);
+  font-size: var(--text-display);
+  line-height: 1.05;
+  text-wrap: balance;
+}
+
+.closing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 16px 26px;
+  margin-top: 36px;
+  font-size: 14.5px;
+}
+
+@media (max-width: 960px) {
+  .proof-grid,
+  .step,
+  .choices-grid,
+  .faq-grid,
+  .other-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 36px;
+  }
+  .step {
+    padding-block: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+  .proof-comment {
+    margin-inline: 12px;
+    padding: 16px;
+  }
+  .form-preview,
+  .summary-preview {
+    padding: 20px;
+  }
+  .form-preview .model-form-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* Too little room over the picture: the button goes under it. */
+  .film-play {
+    position: static;
+    width: 100%;
+    padding: 14px 0 18px;
+    border-top: 1px solid var(--graphite);
+  }
+  .hero-actions .btn,
+  .closing-actions .btn {
+    flex: 1 1 100%;
+  }
+}

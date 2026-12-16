@@ -2,20 +2,20 @@ const STEPS = [
   {
     name: "Find",
     body:
-      "Pass 1 reads the diff with the full file around it and must attach a concrete failing input to every finding. " +
-      "“orders=[] makes total() divide by zero” qualifies. “Consider extracting this method” cannot, so it never gets raised.",
+      "The first model reads the change with the full file around it, and must show how each bug would actually fail. " +
+      "“An empty order makes total() divide by zero” qualifies. “Consider extracting this method” doesn’t, so it is never raised.",
   },
   {
     name: "Refute",
     body:
-      "Each candidate goes to a second model, from a different provider by default, with one instruction: assume the finding is wrong " +
-      "and find the guard, type, or caller that proves it. If the verifier is unsure, the finding is dropped.",
+      "Each finding goes to the second model with one instruction: assume this is wrong, and find the code that proves it. " +
+      "If it can’t be sure the bug is real, the finding is dropped.",
   },
   {
     name: "Post what survives",
     body:
-      "Survivors become inline comments on their line, or a summary entry when the line sits outside the diff. " +
-      "Fingerprints are keyed on the line's content, not its number, so a later push does not repeat a comment.",
+      "What’s left becomes a comment on the exact line, often with a suggested fix. " +
+      "PRism recognizes its own comments even when lines move, so your next push doesn’t bring them back.",
   },
 ];
 
@@ -35,10 +35,6 @@ export function HowItWorks() {
             </li>
           ))}
         </ol>
-        <p className="how-note" data-reveal>
-          This page is a read-only dry run: it reads public pull requests through the GitHub API and never writes to them.
-          Diffs are capped at the demo&apos;s size limit; an installed PRism has no such cap.
-        </p>
       </div>
     </section>
   );

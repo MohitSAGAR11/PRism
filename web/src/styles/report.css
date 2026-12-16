@@ -189,7 +189,7 @@
 .diff-num {
   width: 1%;
   padding: 0 10px;
-  color: var(--ash);
+  color: var(--fog);
   text-align: right;
   white-space: nowrap;
   user-select: none;
@@ -210,7 +210,11 @@
 }
 
 .diff-code code {
+  padding: 0;
+  background: none;
+  color: inherit;
   font-family: inherit;
+  font-size: inherit;
 }
 
 .diff-row[data-kind="add"] {

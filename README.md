@@ -66,8 +66,24 @@ that line does surface it again.
 **Does it hold up?** In the [December 2026 field test](TEST-RESULTS.md), on real
 pull requests with planted bugs, PRism reported all 6 real problems, put all 6
 comments on the exact line, flagged none of the 5 lookalikes, and recognised all
-8 repeat findings on later runs. It is a small test, and the report says what it
-does not cover.
+8 repeat findings on later runs. The hosted App was then tested with GitHub's own
+webhooks: the review arrived 76 seconds after the push, and later pushes repeated
+nothing. It is a small test, results vary with the models, and the report lists
+what was missed and what it does not cover.
+
+## What a review looks like
+
+- **Inline comments** on the lines they are about: severity, category, the input
+  that makes the code fail and, where there is one, a suggested change you can
+  commit from GitHub.
+- **One summary comment**, rewritten on every push: a quality score out of 100, a
+  recommendation, and the riskiest lines. Folded below it are the findings from
+  earlier pushes that still apply, those below the bar, those the second model
+  refuted and why, and the files it skipped. The last lines name the models that
+  answered and what the review used.
+
+The score is calculated from the findings, not asked of a model, so the same
+findings always give the same score. It is advice: PRism never approves or blocks.
 
 ## Install
 
@@ -84,8 +100,24 @@ Until a key is added, PRism leaves one comment with a link to the settings page
 and calls no model. Nobody else pays for your reviews, and you never pay for
 theirs.
 
-The App also learns your team's conventions from merged pull requests, and the
-settings page lets you switch learned rules off and write your own.
+What it does after that:
+
+| When | PRism |
+|---|---|
+| A pull request is opened, pushed to, or marked ready | reviews it. Drafts wait until they are ready |
+| You push again during a review | drops the old review and starts on the new commit |
+| You reopen a pull request | reviews it again, even if the commit has not changed |
+| One of your two models is overloaded | lets the other one take over (OpenRouter only) |
+| A review cannot run | says why in one comment, and removes it after the next review that works |
+| A pull request is merged | learns your team's conventions from recent merges |
+| You uninstall it | deletes your API key, models, rules and settings |
+
+On the settings page you can switch learned rules off, write your own, and borrow
+conventions from up to 10 other repositories, including public ones. Learning uses
+your key too.
+
+Free models work, with limits. On OpenRouter an account without credits gets 50
+free requests a day, and a small review takes about 5.
 
 Who can do what: anyone with write access to a repository can manage its rules.
 The API key can only be changed by someone who administers **every** repository
@@ -212,11 +244,12 @@ A real environment variable always wins over `.env`. You do **not** need a
 The published command line never reads a `.env` file, so a key in a project you
 happen to be in is not picked up.
 
-Two tools worth knowing:
+Three tools worth knowing:
 
 ```bash
 npm run check:plumbing -- 'owner/repo#123'   # everything except the model calls
 npm run check:model                          # can these models serve at all?
+npm run check:verifier -- <model>            # can it tell real bugs from lookalikes?
 ```
 
 `check:plumbing` prints file classification, anchorable line counts, group sizes
@@ -225,15 +258,17 @@ first thing to reach for when a review comes back wrong and you need to know
 whether the bug is in fetching/parsing or in the model call. `--show-prompt`
 dumps the exact payload.
 
-See [TESTING.md](TESTING.md) for how to exercise every feature, cheapest first.
+See [TESTING.md](TESTING.md) for how to exercise every feature, cheapest first, and
+[FEATURES.md](FEATURES.md) for what each one does.
 
 ## Web demo
 
 The site explains the App and how to install it, and lets anyone try it first:
 paste a public pull request URL, watch the two passes run, and see every
-candidate with what happened to it, including the ones pass 2 refuted and why. It reuses `run()` from `src/review/run.ts`
-unchanged; the server (`src/server/`) only adds streaming, validation and
-limits, and the page (`web/`, Vite + React) is served by the same process.
+candidate with what happened to it, including the ones pass 2 refuted and why. It
+reuses `run()` from `src/review/run.ts` unchanged; the
+server (`src/server/`) only adds streaming, validation and limits, and the page
+(`web/`, Vite + React) is served by the same process.
 
 **It never writes to GitHub.** Every web review runs with `dryRun: true`, and
 the GitHub client is wrapped so any non-GET request is refused before it leaves
@@ -271,7 +306,8 @@ Models are pinned by the server, so a reviewed repo's `.github/ai-review.yml`
 cannot point the demo at an expensive model (its `custom_rules` are ignored too,
 so they cannot inflate the prompt): `REVIEW_MODEL`
 (default `z-ai/glm-5.3-flash`), `REVIEW_VERIFY_MODEL` (default
-`deepseek/deepseek-v4-flash`), `REVIEW_EFFORT` (default `medium`).
+`deepseek/deepseek-v4-flash`), `REVIEW_EFFORT` (default `medium`). Free models can
+be slow; with them, raise `REVIEW_TIMEOUT_SEC` (the live demo uses 480).
 
 A visitor may paste their own OpenRouter key. It is sent in the POST body,
 used for that one review's model calls, and never logged, stored, cached or
@@ -321,7 +357,8 @@ One Docker service runs the App, the settings page and the demo. Without the
 GitHub never retries a webhook, and a free host that is asleep misses the first
 one. So after it starts, and every five minutes, the App asks GitHub to resend
 what failed in the last six hours (`src/app/redelivery.ts`). It skips pull requests
-that have closed and commits it has already reviewed; reopen one to review it again.
+that have closed and commits it has already reviewed. A paid plan that never
+sleeps avoids the delay.
 
 The server only calls provider addresses that resolve to public IPs over https,
 so a saved URL cannot reach your private network.
@@ -338,12 +375,10 @@ docker run --rm -p 8787:8787 --env-file .env prism-demo
 
 | Variable | Required | Notes |
 |---|---|---|
-| `OPENROUTER_API_KEY` | recommended | Shared model key. Without it, visitors must bring their own. The account needs credits. |
+| `OPENROUTER_API_KEY` | recommended | Shared model key. Without it, visitors must bring their own. The default models need credits; for free ones, set `REVIEW_MODEL` and `REVIEW_VERIFY_MODEL`. |
 | `GITHUB_TOKEN` | recommended | A fine-grained token with **no repository access** (public read only). Without one, GitHub's anonymous limit is 60 requests/hour, which a handful of reviews will exhaust. |
 | `TRUST_PROXY` | yes, on Railway | `1`, so rate limits key on the visitor's IP (the last `X-Forwarded-For` hop, which the proxy appends) rather than the proxy's. Leave unset when the server is reached directly. |
 | `PORT` | no | Railway injects it; defaults to 8787. |
-
-Everything in the table above is optional.
 
 ## Cost
 

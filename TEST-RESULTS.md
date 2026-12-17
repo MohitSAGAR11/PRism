@@ -94,13 +94,15 @@ move the lines. The second model was now `nvidia/nemotron-3-ultra-550b-a55b:free
 | First | **No review.** `glm-5.3:free` was overloaded. The bot said so on the pull request |
 | Second, after fix 5 below | Review posted 76 seconds after the push, failure comment removed. 3 of 4 problems commented on their exact lines, the fourth listed in the summary as below the bar |
 | Third | Nothing repeated. The 3 earlier findings were recognised on their new lines, and the fourth got its comment |
+| Fourth, with `nemotron-3.5-super-vl:free` as the first model | Nothing repeated. 3 of the 4 problems found again |
 
-`glm-5.3:free` stayed overloaded, so Nemotron did both passes. The check by a
-*different* model did not happen here, and the summary shows that by naming one
-model.
+On the second and third push `glm-5.3:free` was still overloaded, so Nemotron Ultra
+did both passes. The check by a *different* model did not happen there, and the
+summary shows that by naming one model. On the fourth push both models took part.
 
-**One miss.** The second push contained a line of broken syntax, by accident. The
-review did not mention it. A compiler would have.
+**Two misses.** The second push contained a line of broken syntax, by accident. The
+review did not mention it; a compiler would have. On the fourth push the first model
+did not find the unchecked HTTP status, which Ultra had found twice.
 
 Render's free plan sleeps, and GitHub does not retry a webhook sent to a sleeping
 server. The App asks GitHub to send those again: **4 of 4** arrived on 16 December.

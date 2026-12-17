@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { resolveRequestShape, schemaInstruction } from "../src/llm/complete.js";
+import type OpenAI from "openai";
+import { z } from "zod";
+import { completeStructured, resolveRequestShape, schemaInstruction } from "../src/llm/complete.js";
+import { describeModelError } from "../src/llm/errors.js";
 import { openRouter } from "../src/llm/provider.js";
 import {
   getModelInfo,
@@ -155,6 +158,40 @@ describe("resolveRequestShape", () => {
       mode: "json_schema",
       sendReasoningEffort: true,
     });
+  });
+});
+
+describe("failover", () => {
+  async function requestFor(model: string, fallbackModels: string[]): Promise<Record<string, unknown>> {
+    seedCatalogue([]);
+    const create = vi.fn(async (_request: Record<string, unknown>) => ({ model, choices: [{ message: { content: '{"ok":true}' } }] }));
+    await completeStructured({
+      client: { chat: { completions: { create } } } as unknown as OpenAI,
+      provider: openRouter("k"),
+      model,
+      fallbackModels,
+      system: "s",
+      user: "u",
+      schema: z.object({ ok: z.boolean() }),
+      schemaName: "t",
+    });
+    return create.mock.calls[0]![0];
+  }
+
+  it("lists each model once, starting with the one that was asked for", async () => {
+    expect((await requestFor("find", ["find", "verify"]))["models"]).toEqual(["find", "verify"]);
+    expect((await requestFor("verify", ["find", "verify"]))["models"]).toEqual(["verify", "find"]);
+  });
+
+  it("sends no list when there is nothing else to try", async () => {
+    expect(await requestFor("same", ["same", "same"])).not.toHaveProperty("models");
+  });
+});
+
+describe("describeModelError", () => {
+  it("does not blame the key when the model itself is overloaded", () => {
+    expect(describeModelError("429 Provider returned error")).toBe("that model is overloaded right now.");
+    expect(describeModelError("429 Too many requests")).toBe("the model provider is rate limiting this key.");
   });
 });
 

@@ -363,7 +363,8 @@ export class ReviewService {
           inputs: {
             model: s.model,
             verifyModel: s.verifyModel,
-            fallbackModels: [],
+            // Each pass falls back to the other model when its own is overloaded.
+            fallbackModels: [s.model, s.verifyModel],
             effort: s.effort,
             maxFiles: s.maxChangedFiles,
             // Unbounded repo-supplied prompt text would inflate every request.

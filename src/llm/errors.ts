@@ -23,6 +23,8 @@ export function describeModelError(raw: string): string {
   if (/not a chat model|chat\/completions endpoint/i.test(raw)) return "that model cannot write a review. Choose one that generates text.";
   if (status === "404") return "the model provider does not have that model, or the URL is wrong.";
   if (isDailyFreeLimit(raw)) return "this key has used up its free model requests for today. They reset at midnight UTC.";
+  // OpenRouter's words for a shared model that is overloaded, whoever asks.
+  if (/^429 Provider returned error/i.test(raw.trim())) return "that model is overloaded right now.";
   if (status === "429") return "the model provider is rate limiting this key.";
   if (status?.startsWith("5")) return "the model provider is having an outage.";
   if (/context.{0,10}length|maximum context/i.test(raw)) return "the change is too large for that model's context window.";

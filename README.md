@@ -180,7 +180,11 @@ check when it isn't the same model marking its own work.
 
 ### A note on `fallback_models`
 
-OpenRouter only; other providers ignore it. OpenRouter only routes a request to endpoints supporting **every** parameter it
+OpenRouter only; other providers ignore it. The App and the demo set it for you:
+when one of your two models is overloaded, the other one takes over, and the
+review's summary names the models that answered.
+
+OpenRouter only routes a request to endpoints supporting **every** parameter it
 asks for. So the request is shaped to the *weakest* model in
 `[model, ...fallback_models]` — otherwise a parameter the fallback can't honour
 wouldn't degrade the fallback, it would remove it, and the failover you

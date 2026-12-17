@@ -89,7 +89,12 @@ export async function reviewPullRequest(deps: ReviewJobDeps, task: ReviewTask, q
       // The models chosen with the key win over the repo's file. Everything
       // else (severity bar, ignored paths, focus) comes from
       // .github/ai-review.yml on the base branch.
-      inputs: { model: account.model, verifyModel: account.verifyModel, fallbackModels: [] },
+      // Each pass falls back to the other model when its own is overloaded.
+      inputs: {
+        model: account.model,
+        verifyModel: account.verifyModel,
+        fallbackModels: [account.model, account.verifyModel],
+      },
       configFromBase: true,
       dryRun: false,
       teamRules,

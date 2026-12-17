@@ -60,7 +60,7 @@ describe("reviewPullRequest", () => {
     expect(opts.dryRun).toBe(false);
     expect(opts.ref).toEqual({ owner: "o", repo: "app" });
     expect(opts.pull).toBe(7);
-    expect(opts.inputs).toEqual({ model: "find/model", verifyModel: "verify/model", fallbackModels: [] });
+    expect(opts.inputs).toEqual({ model: "find/model", verifyModel: "verify/model", fallbackModels: ["find/model", "verify/model"] });
     expect(opts.provider).toEqual(ACCOUNT.provider);
     // The pull request's author must not be able to change the review settings.
     expect(opts.configFromBase).toBe(true);

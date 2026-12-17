@@ -153,7 +153,8 @@ const DEFAULT_MAX_TOKENS = 16_000;
 
 /** OpenRouter: the catalogue says what each endpoint accepts, so ask once, correctly. */
 async function openRouterSender(opts: CompleteOptions<z.ZodTypeAny>): Promise<Send> {
-  const shape = await resolveRequestShape(opts.provider, opts.model, opts.fallbackModels);
+  const fallbacks = [...new Set(opts.fallbackModels)].filter((m) => m !== opts.model);
+  const shape = await resolveRequestShape(opts.provider, opts.model, fallbacks);
   return ({ inner, corrections }) =>
     create(opts.client, {
       model: opts.model,
@@ -169,7 +170,7 @@ async function openRouterSender(opts: CompleteOptions<z.ZodTypeAny>): Promise<Se
       // Only meaningful when the request actually asks for something optional --
       // with nothing to require, it would only narrow routing for no gain.
       ...(shape.mode !== "prompt_only" ? { provider: { require_parameters: true } } : {}),
-      ...(opts.fallbackModels?.length ? { models: [opts.model, ...opts.fallbackModels] } : {}),
+      ...(fallbacks.length > 0 ? { models: [opts.model, ...fallbacks] } : {}),
       ...(opts.effort && shape.sendReasoningEffort ? { reasoning: { effort: opts.effort } } : {}),
     });
 }

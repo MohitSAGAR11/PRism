@@ -79481,6 +79481,9 @@ function describeModelError(raw) {
         return "the model provider does not have that model, or the URL is wrong.";
     if (isDailyFreeLimit(raw))
         return "this key has used up its free model requests for today. They reset at midnight UTC.";
+    // OpenRouter's words for a shared model that is overloaded, whoever asks.
+    if (/^429 Provider returned error/i.test(raw.trim()))
+        return "that model is overloaded right now.";
     if (status === "429")
         return "the model provider is rate limiting this key.";
     if (status?.startsWith("5"))
@@ -82522,7 +82525,8 @@ async function create(client, request) {
 const DEFAULT_MAX_TOKENS = 16_000;
 /** OpenRouter: the catalogue says what each endpoint accepts, so ask once, correctly. */
 async function openRouterSender(opts) {
-    const shape = await resolveRequestShape(opts.provider, opts.model, opts.fallbackModels);
+    const fallbacks = [...new Set(opts.fallbackModels)].filter((m) => m !== opts.model);
+    const shape = await resolveRequestShape(opts.provider, opts.model, fallbacks);
     return ({ inner, corrections }) => create(opts.client, {
         model: opts.model,
         messages: [
@@ -82537,7 +82541,7 @@ async function openRouterSender(opts) {
         // Only meaningful when the request actually asks for something optional --
         // with nothing to require, it would only narrow routing for no gain.
         ...(shape.mode !== "prompt_only" ? { provider: { require_parameters: true } } : {}),
-        ...(opts.fallbackModels?.length ? { models: [opts.model, ...opts.fallbackModels] } : {}),
+        ...(fallbacks.length > 0 ? { models: [opts.model, ...fallbacks] } : {}),
         ...(opts.effort && shape.sendReasoningEffort ? { reasoning: { effort: opts.effort } } : {}),
     });
 }

@@ -86,7 +86,12 @@ export async function startAppMode(env: AppEnv, log: Log): Promise<AppMode> {
     extractorFor: async (installationId) => {
       const account = await accounts.models(installationId);
       if (!account) return null;
-      return modelRuleExtractor({ client: createClient(account.provider), provider: account.provider, model: account.model });
+      return modelRuleExtractor({
+        client: createClient(account.provider),
+        provider: account.provider,
+        model: account.model,
+        fallbackModels: [account.verifyModel],
+      });
     },
     log,
   });

@@ -392,7 +392,7 @@ describe("POST /api/review", () => {
     // Read-only: the pipeline is always asked for a dry run, with server-pinned models.
     const opts = runReview.mock.calls[0]![0];
     expect(opts.dryRun).toBe(true);
-    expect(opts.inputs).toMatchObject({ model: "m1", verifyModel: "m2", fallbackModels: [] });
+    expect(opts.inputs).toMatchObject({ model: "m1", verifyModel: "m2", fallbackModels: ["m1", "m2"] });
   });
 
   it("serves a repeat request from cache without running or charging", async () => {

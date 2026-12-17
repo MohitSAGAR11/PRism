@@ -4,10 +4,11 @@ Can PRism be trusted on a real pull request? This ran it against real GitHub pul
 requests with planted bugs and read the results back from GitHub, not from the
 tool's own output.
 
-- **Date:** 16 December 2026, on the version with the GitHub App, the command line
+- **Date:** 16 and 17 December 2026, on the version with the GitHub App, the command line
   and your own key and models
-- **Test repository:** `prism-scratch` (private), pull requests #3 and #4
-- **Models:** `z-ai/glm-5.3:free` finds, `nvidia/nemotron-3.5-super-vl:free` verifies
+- **Test repository:** `prism-scratch` (private), pull requests #3, #4 and #5
+- **Models:** `z-ai/glm-5.3:free` finds, `nvidia/nemotron-3.5-super-vl:free` verifies,
+  except in test 4
 - **Spend:** $0.00
 
 ## Results
@@ -20,6 +21,8 @@ tool's own output.
 | Repeat findings recognised | 1 of 3 | **8 of 8** |
 | Verdicts that contradicted their own reason | 1 | **0** |
 | GitHub App, from webhook to posted review | not built | **works, 84 seconds** |
+
+This table covers tests 1 to 3. Test 4 is the hosted App.
 
 The August report missed a planted bug and repeated two comments. Both causes are
 fixed, and the same code was reviewed again to check.
@@ -59,7 +62,7 @@ sent by hand to a local server, signed the way GitHub signs it.
 | Webhook with a wrong signature | refused, 401 |
 | Webhook with a valid signature | accepted in 62 ms |
 | API key in the database | encrypted, the plain key appears nowhere |
-| Review posted as `prismai-reviewer99[bot]` | 84 seconds after the webhook |
+| Review posted by the App's bot, now called `prismai-bot` | 84 seconds after the webhook |
 | Real bugs reported | 2 of 2, on the exact lines |
 | Lookalikes flagged | 0 of 5 |
 
@@ -80,6 +83,31 @@ It was given five false claims and two true ones about the same file, three time
 npm run check:verifier -- nvidia/nemotron-3.5-super-vl:free
 ```
 
+## Test 4: the hosted App, with GitHub's own webhooks
+
+On 17 December the App ran on Render, and GitHub sent the webhooks itself. Pull
+request #5 has the August code again, with small functions added on each push to
+move the lines. The second model was now `nvidia/nemotron-3-ultra-550b-a55b:free`.
+
+| Push | Result |
+|---|---|
+| First | **No review.** `glm-5.3:free` was overloaded. The bot said so on the pull request |
+| Second, after fix 5 below | Review posted 76 seconds after the push, failure comment removed. 3 of 4 problems commented on their exact lines, the fourth listed in the summary as below the bar |
+| Third | Nothing repeated. The 3 earlier findings were recognised on their new lines, and the fourth got its comment |
+
+`glm-5.3:free` stayed overloaded, so Nemotron did both passes. The check by a
+*different* model did not happen here, and the summary shows that by naming one
+model.
+
+**One miss.** The second push contained a line of broken syntax, by accident. The
+review did not mention it. A compiler would have.
+
+Render's free plan sleeps, and GitHub does not retry a webhook sent to a sleeping
+server. The App asks GitHub to send those again: **4 of 4** arrived on 16 December.
+
+The public demo also reviewed `sindresorhus/ky` #867 in 203 seconds and reported
+nothing. Nobody checked independently that there was nothing to find.
+
 ## What was fixed
 
 1. **A real bug was dropped.** In August the model argued that the bug was real and
@@ -92,18 +120,20 @@ npm run check:verifier -- nvidia/nemotron-3.5-super-vl:free
    still open. It now says how many still apply. Found in this test.
 4. **One check was lost to a cut-off answer.** The limit on the verifier's answer
    is doubled. Found in this test.
+5. **One overloaded model stopped the whole review.** On OpenRouter, the App and
+   the demo now let the other chosen model take over. Found in test 4.
 
 ## What this does not show
 
-- **It is a small test:** two pull requests, one language, six real problems. It
+- **It is a small test:** three pull requests, one language, the same six real
+  problems. It
   shows that the pipeline works, not how often it is right on large changes.
 - **The models changed too.** The August models are no longer available, so the
   improvement cannot be put down to the fixes alone.
-- **Fixes 3 and 4 are covered by the test suite or by configuration.** They have
-  not been seen in a live review yet.
-- **The App was not reviewed on a second push.** Both routes share the code that
-  recognises repeats, but only the command line has been seen doing it.
-- **Sign-in and the settings page were not part of this test.** The key was saved
+- **Fixes 3 and 4 are covered by the test suite or by configuration.** They were
+  not checked separately in a live review.
+- **Only the author's account has installed the App.**
+- **The settings page was not part of this test.** The key and models were saved
   through the same code the settings page uses.
 
 The [August 2026 report](https://github.com/MohitSAGAR11/PRism/blob/223ef5a/TEST-RESULTS.md)

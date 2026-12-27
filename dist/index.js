@@ -80024,6 +80024,7 @@ async function getPullRequest(gh, ref, pull) {
         headSha: data.head.sha,
         author: data.user?.login ?? "unknown",
         url: data.html_url,
+        authorAssociation: data.author_association,
         isFork: data.head.repo?.full_name !== `${ref.owner}/${ref.repo}`,
     };
 }
@@ -80077,6 +80078,7 @@ function numberLines(content) {
 
 
 
+
 function directoryOf(path) {
     const idx = path.lastIndexOf("/");
     return idx === -1 ? "" : path.slice(0, idx);
@@ -80100,12 +80102,16 @@ function renderFileContext(ctx) {
     parts.push("</file>");
     return parts.join("\n");
 }
+function gitBlobSha(content) {
+    return (0,external_node_crypto_.createHash)("sha1").update(`blob ${Buffer.byteLength(content)}\0${content}`).digest("hex");
+}
 async function buildFileContexts(source, files) {
     const contexts = await Promise.all(files.map(async (file) => {
         const renderedDiff = renderHunksForPrompt(file);
         const raw = await source.readFile(file.path);
         const numberedContent = raw === null ? null : numberLines(raw);
-        const ctx = { file, numberedContent, renderedDiff, tokens: 0 };
+        const blobSha = raw === null ? null : gitBlobSha(raw);
+        const ctx = { file, numberedContent, blobSha, renderedDiff, tokens: 0 };
         ctx.tokens = estimateTokens(renderFileContext(ctx));
         return ctx;
     }));
@@ -80361,7 +80367,301 @@ function buildVerifyUserPrompt(finding, fileContext) {
     ].join("\n");
 }
 
+;// CONCATENATED MODULE: ./src/review/schema.ts
+
+
+
+
+/**
+ * Note the deliberate absence of `.optional()` and of numeric min/max: strict
+ * JSON-schema mode on several providers requires every property to be present
+ * and rejects range keywords, so nullability and clamping are handled here
+ * rather than in the schema sent over the wire.
+ */
+const FindingSchema = objectType({
+    file: stringType(),
+    line: numberType().int(),
+    category: enumType(CATEGORIES),
+    severity: enumType(SEVERITIES),
+    confidence: numberType(),
+    title: stringType(),
+    body: stringType(),
+    failure_scenario: stringType(),
+    suggested_patch: stringType().nullable(),
+})
+    .strict();
+const FindingsResponseSchema = objectType({ findings: arrayType(FindingSchema) }).strict();
+/**
+ * What the verifier is asked for. Models write the fields in this order, so
+ * `reason` comes first: a conclusion written before its reasoning can
+ * contradict it. The conclusion is spelled out rather than a `refuted` boolean,
+ * because one model answered "the finding is correct" with `refuted: true` and
+ * a real bug was dropped.
+ */
+const VerdictResponseSchema = objectType({
+    reason: stringType(),
+    conclusion: enumType(["finding_is_correct", "finding_is_wrong"]),
+    corrected_severity: enumType(SEVERITIES).nullable(),
+    corrected_confidence: numberType().nullable(),
+})
+    .strict();
+function toVerdict({ conclusion, ...rest }) {
+    return { ...rest, refuted: conclusion === "finding_is_wrong" };
+}
+function clampConfidence(value) {
+    if (!Number.isFinite(value))
+        return 0;
+    return Math.min(1, Math.max(0, value));
+}
+function shortHash(parts) {
+    return (0,external_node_crypto_.createHash)("sha256").update(parts.join("|")).digest("hex").slice(0, 16);
+}
+/**
+ * Identity of a finding within one run, its title included, so two different
+ * defects on the same line stay two findings.
+ *
+ * Like `defectKey`, it is keyed on the normalized content of the cited line
+ * rather than its number: inserting code above a defect does not resurrect a
+ * comment the bot already posted, while editing that line does.
+ */
+function fingerprint(finding, file) {
+    const code = file ? normalizedLineContent(file, finding.line) : "";
+    return shortHash([finding.file, code, finding.category, finding.title.trim().toLowerCase()]);
+}
+/** Models call the same defect a bug on one run and an edge case on the next. */
+function defectKind(category) {
+    return category === "bug" || category === "edge-case" ? "correctness" : category;
+}
+/**
+ * Identity of a defect across pushes. The title is left out because the model
+ * rewords it from one run to the next, and every rewording was posted again.
+ *
+ * Without the title, the cited line has to name one place in the file. A line
+ * outside the diff, or one that appears more than once, such as `return null;`,
+ * does not, so those keep the stricter fingerprint.
+ */
+function defectKey(finding, file) {
+    const code = file ? normalizedLineContent(file, finding.line) : "";
+    const places = file && code ? [...file.lineContent.keys()].filter((n) => normalizedLineContent(file, n) === code) : [];
+    if (places.length !== 1)
+        return fingerprint(finding, file);
+    return shortHash(["defect", finding.file, code, defectKind(finding.category)]);
+}
+const FINGERPRINT_PREFIX = "ai-review:fp=";
+function fingerprintMarker(fp) {
+    return "<!-- " + FINGERPRINT_PREFIX + fp + " -->";
+}
+function extractFingerprints(body) {
+    const out = [];
+    const re = new RegExp(FINGERPRINT_PREFIX + "([0-9a-f]{16})", "g");
+    let m;
+    while ((m = re.exec(body)) !== null)
+        out.push(m[1]);
+    return out;
+}
+function meetsBar(finding, opts) {
+    const rank = SEVERITIES.indexOf(finding.severity);
+    const threshold = SEVERITIES.indexOf(opts.severityThreshold);
+    if (rank < threshold)
+        return false;
+    if (clampConfidence(finding.confidence) < opts.minConfidence)
+        return false;
+    return true;
+}
+/** Highest severity first, then most confident, then by location for stability. */
+function rankFindings(findings) {
+    return [...findings].sort((a, b) => {
+        const sev = SEVERITIES.indexOf(b.severity) - SEVERITIES.indexOf(a.severity);
+        if (sev !== 0)
+            return sev;
+        const conf = clampConfidence(b.confidence) - clampConfidence(a.confidence);
+        if (conf !== 0)
+            return conf;
+        return a.file.localeCompare(b.file) || a.line - b.line;
+    });
+}
+
+;// CONCATENATED MODULE: ./src/review/render.ts
+
+
+
+const render_SUMMARY_MARKER = "<!-- ai-review:summary -->";
+const render_SHA_PREFIX = "ai-review:sha=";
+const SEVERITY_LABEL = {
+    critical: "critical",
+    high: "high",
+    medium: "medium",
+    low: "low",
+};
+/**
+ * Everything that marks a finding as reported. The fingerprint is still written
+ * and read so comments posted before defect keys existed are recognised.
+ */
+function reportedKeys(f) {
+    return [...new Set([f.fingerprint, f.defectKey])];
+}
+function findingBody(f, includeFingerprint) {
+    const parts = [
+        "**" + SEVERITY_LABEL[f.severity] + " / " + f.category + "** - " + f.title,
+        "",
+        f.body.trim(),
+        "",
+        "**Fails when:** " + f.failure_scenario.trim(),
+    ];
+    if (f.suggested_patch !== null && f.suggested_patch.trim().length > 0) {
+        parts.push("", "```suggestion", f.suggested_patch.replace(/\n+$/, ""), "```");
+    }
+    if (includeFingerprint)
+        parts.push("", ...reportedKeys(f).map(fingerprintMarker));
+    return parts.join("\n");
+}
+/**
+ * Decide where each finding goes.
+ *
+ * The anchoring rule is the important one: GitHub rejects the entire review if
+ * any comment names a line outside the diff, so a finding that cannot be
+ * anchored is demoted to the summary rather than risking the whole post.
+ */
+function splitFindings(opts) {
+    const ranked = rankFindings(opts.findings);
+    const inline = [];
+    const summaryOnly = [];
+    const belowBar = [];
+    const duplicates = [];
+    const seen = new Set();
+    for (const f of ranked) {
+        if (seen.has(f.fingerprint))
+            continue;
+        seen.add(f.fingerprint);
+        if (reportedKeys(f).some((key) => opts.alreadyPosted.has(key))) {
+            duplicates.push(f);
+            continue;
+        }
+        if (!meetsBar(f, opts.cfg)) {
+            belowBar.push(f);
+            continue;
+        }
+        const file = opts.filesByPath.get(f.file);
+        const anchorable = file?.commentableLines.has(f.line) ?? false;
+        if (anchorable && inline.length < opts.cfg.maxInlineComments) {
+            inline.push({
+                path: f.file,
+                line: f.line,
+                side: "RIGHT",
+                body: findingBody(f, true),
+            });
+        }
+        else {
+            summaryOnly.push(f);
+        }
+    }
+    return { inline, summaryOnly, belowBar, duplicates };
+}
+function detailsBlock(title, body) {
+    return ["<details>", "<summary>" + title + "</summary>", "", body, "", "</details>"].join("\n");
+}
+function findingLine(f) {
+    const conf = Math.round(f.confidence * 100);
+    return ("- `" +
+        f.file +
+        ":" +
+        String(f.line) +
+        "` **" +
+        f.severity +
+        "/" +
+        f.category +
+        "** (" +
+        String(conf) +
+        "%) - " +
+        f.title +
+        "\n  " +
+        f.failure_scenario.trim());
+}
+function headline(split, filesReviewed, carried, unchanged) {
+    const files = `${filesReviewed} reviewed file(s)`;
+    const open = split.duplicates.length + carried;
+    const still = `${open} finding(s) from an earlier push still apply.`;
+    if (filesReviewed === 0 && unchanged) {
+        return "Nothing changed since the last review." + (open > 0 ? ` ${still}` : "");
+    }
+    if (split.inline.length > 0 || split.summaryOnly.length > 0) {
+        return `Left ${split.inline.length} inline comment(s) across ${files}.` + (open > 0 ? ` ${still}` : "");
+    }
+    if (open > 0)
+        return `Nothing new in ${files}. ${still}`;
+    return `No blocking issues found in ${files}.`;
+}
+function scopeSections(carried, filesReviewed) {
+    const paths = carried.paths.map((p) => "- `" + p + "`").join("\n");
+    const sections = [
+        `Re-reviewed ${filesReviewed} file(s) changed since the last review, and carried over ` +
+            `${carried.paths.length} unchanged file(s) without reviewing them again.`,
+        detailsBlock("Carried over (" + String(carried.paths.length) + ")", paths),
+    ];
+    return [...sections, ...openSection("Still open in unchanged files", carried.findings)];
+}
+function openSection(title, findings) {
+    if (findings.length === 0)
+        return [];
+    return ["### " + title + "\n\n" + rankFindings(findings).map(findingLine).join("\n")];
+}
+function renderSummary(opts) {
+    const { split } = opts;
+    const sections = [];
+    const carried = opts.carried?.paths.length ? opts.carried : null;
+    const notRechecked = opts.carried?.notRechecked ?? [];
+    const open = (carried?.findings.length ?? 0) + notRechecked.length;
+    sections.push("## AI code review\n\n" + headline(split, opts.filesReviewed, open, carried !== null));
+    if (opts.risk)
+        sections.push(opts.risk);
+    if (carried)
+        sections.push(...scopeSections(carried, opts.filesReviewed));
+    sections.push(...openSection("Open from an earlier review, not checked again", notRechecked));
+    if (split.summaryOnly.length > 0) {
+        sections.push("### Findings not anchored inline\n\n" +
+            "These are on lines outside the diff, or beyond the inline comment cap.\n\n" +
+            split.summaryOnly.map(findingLine).join("\n"));
+    }
+    if (split.duplicates.length > 0) {
+        sections.push(detailsBlock("Already reported on an earlier push (" + String(split.duplicates.length) + ")", split.duplicates.map(findingLine).join("\n")));
+    }
+    if (split.belowBar.length > 0) {
+        sections.push(detailsBlock("Below the reporting bar (" + String(split.belowBar.length) + ")", split.belowBar.map(findingLine).join("\n")));
+    }
+    if (opts.refuted.length > 0) {
+        sections.push(detailsBlock("Dropped by verification (" + String(opts.refuted.length) + ")", opts.refuted
+            .map((f) => findingLine(f) + "\n  _refuted: " + (f.verdict?.reason ?? "") + "_")
+            .join("\n")));
+    }
+    if (opts.skipped.length > 0) {
+        sections.push(detailsBlock("Files not reviewed (" + String(opts.skipped.length) + ")", opts.skipped.map((s) => "- `" + s.path + "` - " + s.reason).join("\n")));
+    }
+    if (opts.failures.length > 0) {
+        sections.push("### Review errors\n\n" +
+            opts.failures
+                // The provider's own words can name the account; the log has them.
+                .map((f) => "- `" + f.paths.join("`, `") + "` - " + describeModelError(f.error))
+                .join("\n"));
+    }
+    const footer = [
+        "---",
+        "",
+        "Models: " + (opts.models.length > 0 ? opts.models.join(", ") : "n/a") + "  ",
+        "Usage: " + formatUsage(opts.usage) + "  ",
+        "Reviewed through `" + opts.headSha.slice(0, 7) + "`",
+    ];
+    if (opts.dryRun)
+        footer.push("", "_(dry run - nothing was posted)_");
+    footer.push("", render_SUMMARY_MARKER, "<!-- " + render_SHA_PREFIX + opts.headSha + " -->");
+    for (const fp of [...new Set(opts.knownFingerprints)].sort()) {
+        footer.push(fingerprintMarker(fp));
+    }
+    sections.push(footer.join("\n"));
+    return sections.join("\n\n");
+}
+
 ;// CONCATENATED MODULE: ./src/review/incremental.ts
+
 
 
 
@@ -80445,12 +80745,24 @@ function storeFinding(f) {
         defectKey: f.defectKey,
     };
 }
+/**
+ * Findings an earlier review left open in files that were due again and did not
+ * get a complete review: a failed call, a failed check, the file cap. What this
+ * run found or refuted for itself is not repeated.
+ */
+function stillOpen(previous, notReviewed, decided) {
+    const paths = new Set(notReviewed.map((f) => f.path));
+    const known = new Set(decided.flatMap(reportedKeys));
+    return (previous?.findings ?? [])
+        .filter((f) => paths.has(f.file) && !known.has(f.fingerprint) && !known.has(f.defectKey))
+        .map(restoreFinding);
+}
 function buildState(opts) {
     const files = opts.files.flatMap((f) => {
         const key = contentKey(f);
         return key === null ? [] : [[f.path, key]];
     });
-    const paths = new Set(files.map(([path]) => path));
+    const paths = new Set([...files.map(([path]) => path), ...opts.pending.map((f) => f.path)]);
     return {
         fingerprint: opts.fingerprint,
         files,
@@ -80737,298 +81049,31 @@ function partitionFiles(files, pathsIgnore) {
     return { review, skipped };
 }
 
-;// CONCATENATED MODULE: ./src/review/schema.ts
-
-
-
-
+;// CONCATENATED MODULE: ./src/github/trust.ts
+/** What GitHub calls someone who belongs to the repository. */
+const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 /**
- * Note the deliberate absence of `.optional()` and of numeric min/max: strict
- * JSON-schema mode on several providers requires every property to be present
- * and rejects range keywords, so nullability and clamping are handled here
- * rather than in the schema sent over the wire.
+ * Whether an `author_association` is one to take somebody's word on. Everyone
+ * else, including when GitHub says nothing, is an outsider.
  */
-const FindingSchema = objectType({
-    file: stringType(),
-    line: numberType().int(),
-    category: enumType(CATEGORIES),
-    severity: enumType(SEVERITIES),
-    confidence: numberType(),
-    title: stringType(),
-    body: stringType(),
-    failure_scenario: stringType(),
-    suggested_patch: stringType().nullable(),
-})
-    .strict();
-const FindingsResponseSchema = objectType({ findings: arrayType(FindingSchema) }).strict();
-/**
- * What the verifier is asked for. Models write the fields in this order, so
- * `reason` comes first: a conclusion written before its reasoning can
- * contradict it. The conclusion is spelled out rather than a `refuted` boolean,
- * because one model answered "the finding is correct" with `refuted: true` and
- * a real bug was dropped.
- */
-const VerdictResponseSchema = objectType({
-    reason: stringType(),
-    conclusion: enumType(["finding_is_correct", "finding_is_wrong"]),
-    corrected_severity: enumType(SEVERITIES).nullable(),
-    corrected_confidence: numberType().nullable(),
-})
-    .strict();
-function toVerdict({ conclusion, ...rest }) {
-    return { ...rest, refuted: conclusion === "finding_is_wrong" };
-}
-function clampConfidence(value) {
-    if (!Number.isFinite(value))
-        return 0;
-    return Math.min(1, Math.max(0, value));
-}
-function shortHash(parts) {
-    return (0,external_node_crypto_.createHash)("sha256").update(parts.join("|")).digest("hex").slice(0, 16);
-}
-/**
- * Identity of a finding within one run, its title included, so two different
- * defects on the same line stay two findings.
- *
- * Like `defectKey`, it is keyed on the normalized content of the cited line
- * rather than its number: inserting code above a defect does not resurrect a
- * comment the bot already posted, while editing that line does.
- */
-function fingerprint(finding, file) {
-    const code = file ? normalizedLineContent(file, finding.line) : "";
-    return shortHash([finding.file, code, finding.category, finding.title.trim().toLowerCase()]);
-}
-/** Models call the same defect a bug on one run and an edge case on the next. */
-function defectKind(category) {
-    return category === "bug" || category === "edge-case" ? "correctness" : category;
-}
-/**
- * Identity of a defect across pushes. The title is left out because the model
- * rewords it from one run to the next, and every rewording was posted again.
- *
- * Without the title, the cited line has to name one place in the file. A line
- * outside the diff, or one that appears more than once, such as `return null;`,
- * does not, so those keep the stricter fingerprint.
- */
-function defectKey(finding, file) {
-    const code = file ? normalizedLineContent(file, finding.line) : "";
-    const places = file && code ? [...file.lineContent.keys()].filter((n) => normalizedLineContent(file, n) === code) : [];
-    if (places.length !== 1)
-        return fingerprint(finding, file);
-    return shortHash(["defect", finding.file, code, defectKind(finding.category)]);
-}
-const FINGERPRINT_PREFIX = "ai-review:fp=";
-function fingerprintMarker(fp) {
-    return "<!-- " + FINGERPRINT_PREFIX + fp + " -->";
-}
-function extractFingerprints(body) {
-    const out = [];
-    const re = new RegExp(FINGERPRINT_PREFIX + "([0-9a-f]{16})", "g");
-    let m;
-    while ((m = re.exec(body)) !== null)
-        out.push(m[1]);
-    return out;
-}
-function meetsBar(finding, opts) {
-    const rank = SEVERITIES.indexOf(finding.severity);
-    const threshold = SEVERITIES.indexOf(opts.severityThreshold);
-    if (rank < threshold)
-        return false;
-    if (clampConfidence(finding.confidence) < opts.minConfidence)
-        return false;
-    return true;
-}
-/** Highest severity first, then most confident, then by location for stability. */
-function rankFindings(findings) {
-    return [...findings].sort((a, b) => {
-        const sev = SEVERITIES.indexOf(b.severity) - SEVERITIES.indexOf(a.severity);
-        if (sev !== 0)
-            return sev;
-        const conf = clampConfidence(b.confidence) - clampConfidence(a.confidence);
-        if (conf !== 0)
-            return conf;
-        return a.file.localeCompare(b.file) || a.line - b.line;
-    });
-}
-
-;// CONCATENATED MODULE: ./src/review/render.ts
-
-
-
-const render_SUMMARY_MARKER = "<!-- ai-review:summary -->";
-const render_SHA_PREFIX = "ai-review:sha=";
-const SEVERITY_LABEL = {
-    critical: "critical",
-    high: "high",
-    medium: "medium",
-    low: "low",
-};
-/**
- * Everything that marks a finding as reported. The fingerprint is still written
- * and read so comments posted before defect keys existed are recognised.
- */
-function reportedKeys(f) {
-    return [...new Set([f.fingerprint, f.defectKey])];
-}
-function findingBody(f, includeFingerprint) {
-    const parts = [
-        "**" + SEVERITY_LABEL[f.severity] + " / " + f.category + "** - " + f.title,
-        "",
-        f.body.trim(),
-        "",
-        "**Fails when:** " + f.failure_scenario.trim(),
-    ];
-    if (f.suggested_patch !== null && f.suggested_patch.trim().length > 0) {
-        parts.push("", "```suggestion", f.suggested_patch.replace(/\n+$/, ""), "```");
-    }
-    if (includeFingerprint)
-        parts.push("", ...reportedKeys(f).map(fingerprintMarker));
-    return parts.join("\n");
-}
-/**
- * Decide where each finding goes.
- *
- * The anchoring rule is the important one: GitHub rejects the entire review if
- * any comment names a line outside the diff, so a finding that cannot be
- * anchored is demoted to the summary rather than risking the whole post.
- */
-function splitFindings(opts) {
-    const ranked = rankFindings(opts.findings);
-    const inline = [];
-    const summaryOnly = [];
-    const belowBar = [];
-    const duplicates = [];
-    const seen = new Set();
-    for (const f of ranked) {
-        if (seen.has(f.fingerprint))
-            continue;
-        seen.add(f.fingerprint);
-        if (reportedKeys(f).some((key) => opts.alreadyPosted.has(key))) {
-            duplicates.push(f);
-            continue;
-        }
-        if (!meetsBar(f, opts.cfg)) {
-            belowBar.push(f);
-            continue;
-        }
-        const file = opts.filesByPath.get(f.file);
-        const anchorable = file?.commentableLines.has(f.line) ?? false;
-        if (anchorable && inline.length < opts.cfg.maxInlineComments) {
-            inline.push({
-                path: f.file,
-                line: f.line,
-                side: "RIGHT",
-                body: findingBody(f, true),
-            });
-        }
-        else {
-            summaryOnly.push(f);
-        }
-    }
-    return { inline, summaryOnly, belowBar, duplicates };
-}
-function detailsBlock(title, body) {
-    return ["<details>", "<summary>" + title + "</summary>", "", body, "", "</details>"].join("\n");
-}
-function findingLine(f) {
-    const conf = Math.round(f.confidence * 100);
-    return ("- `" +
-        f.file +
-        ":" +
-        String(f.line) +
-        "` **" +
-        f.severity +
-        "/" +
-        f.category +
-        "** (" +
-        String(conf) +
-        "%) - " +
-        f.title +
-        "\n  " +
-        f.failure_scenario.trim());
-}
-function headline(split, filesReviewed, carried) {
-    const files = `${filesReviewed} reviewed file(s)`;
-    const open = split.duplicates.length + carried;
-    const still = `${open} finding(s) from an earlier push still apply.`;
-    if (split.inline.length > 0 || split.summaryOnly.length > 0) {
-        return `Left ${split.inline.length} inline comment(s) across ${files}.` + (open > 0 ? ` ${still}` : "");
-    }
-    if (open > 0)
-        return `Nothing new in ${files}. ${still}`;
-    return `No blocking issues found in ${files}.`;
-}
-function scopeSections(carried, filesReviewed) {
-    const paths = carried.paths.map((p) => "- `" + p + "`").join("\n");
-    const sections = [
-        `Re-reviewed ${filesReviewed} file(s) changed since the last review, and carried over ` +
-            `${carried.paths.length} unchanged file(s) without reviewing them again.`,
-        detailsBlock("Carried over (" + String(carried.paths.length) + ")", paths),
-    ];
-    if (carried.findings.length > 0) {
-        sections.push("### Still open in unchanged files\n\n" + rankFindings(carried.findings).map(findingLine).join("\n"));
-    }
-    return sections;
-}
-function renderSummary(opts) {
-    const { split } = opts;
-    const sections = [];
-    const carried = opts.carried?.paths.length ? opts.carried : null;
-    const open = carried?.findings.length ?? 0;
-    sections.push("## AI code review\n\n" + headline(split, opts.filesReviewed, open));
-    if (opts.risk)
-        sections.push(opts.risk);
-    if (carried)
-        sections.push(...scopeSections(carried, opts.filesReviewed));
-    if (split.summaryOnly.length > 0) {
-        sections.push("### Findings not anchored inline\n\n" +
-            "These are on lines outside the diff, or beyond the inline comment cap.\n\n" +
-            split.summaryOnly.map(findingLine).join("\n"));
-    }
-    if (split.duplicates.length > 0) {
-        sections.push(detailsBlock("Already reported on an earlier push (" + String(split.duplicates.length) + ")", split.duplicates.map(findingLine).join("\n")));
-    }
-    if (split.belowBar.length > 0) {
-        sections.push(detailsBlock("Below the reporting bar (" + String(split.belowBar.length) + ")", split.belowBar.map(findingLine).join("\n")));
-    }
-    if (opts.refuted.length > 0) {
-        sections.push(detailsBlock("Dropped by verification (" + String(opts.refuted.length) + ")", opts.refuted
-            .map((f) => findingLine(f) + "\n  _refuted: " + (f.verdict?.reason ?? "") + "_")
-            .join("\n")));
-    }
-    if (opts.skipped.length > 0) {
-        sections.push(detailsBlock("Files not reviewed (" + String(opts.skipped.length) + ")", opts.skipped.map((s) => "- `" + s.path + "` - " + s.reason).join("\n")));
-    }
-    if (opts.failures.length > 0) {
-        sections.push("### Review errors\n\n" +
-            opts.failures
-                // The provider's own words can name the account; the log has them.
-                .map((f) => "- `" + f.paths.join("`, `") + "` - " + describeModelError(f.error))
-                .join("\n"));
-    }
-    const footer = [
-        "---",
-        "",
-        "Models: " + (opts.models.length > 0 ? opts.models.join(", ") : "n/a") + "  ",
-        "Usage: " + formatUsage(opts.usage) + "  ",
-        "Reviewed through `" + opts.headSha.slice(0, 7) + "`",
-    ];
-    if (opts.dryRun)
-        footer.push("", "_(dry run - nothing was posted)_");
-    footer.push("", render_SUMMARY_MARKER, "<!-- " + render_SHA_PREFIX + opts.headSha + " -->");
-    for (const fp of [...new Set(opts.knownFingerprints)].sort()) {
-        footer.push(fingerprintMarker(fp));
-    }
-    sections.push(footer.join("\n"));
-    return sections.join("\n\n");
+function isTrustedAuthor(association) {
+    return typeof association === "string" && TRUSTED_ASSOCIATIONS.has(association);
 }
 
 ;// CONCATENATED MODULE: ./src/github/comments.ts
 
 
 
+
 /** GitHub refuses a longer comment. */
 const MAX_COMMENT_CHARS = 65_536;
+/**
+ * Whether a marker in this comment may be acted on: ours, a bot's or a
+ * maintainer's. Anyone else can paste one.
+ */
+function believable(comment, owns) {
+    return Boolean(owns?.(comment)) || comment.user?.type === "Bot" || isTrustedAuthor(comment.author_association);
+}
 /**
  * Fingerprints of findings this bot has already posted, across every push.
  *
@@ -81036,14 +81081,14 @@ const MAX_COMMENT_CHARS = 65_536;
  * finding demoted to the summary on one push should not reappear inline on the
  * next just because it moved between the two places.
  */
-async function collectPostedFingerprints(gh, ref, pull) {
+async function collectPostedFingerprints(gh, ref, pull, owns) {
     const fingerprints = new Set();
     const reviewComments = await gh.paginate(gh.pulls.listReviewComments, {
         ...ref,
         pull_number: pull,
         per_page: 100,
     });
-    for (const c of reviewComments) {
+    for (const c of reviewComments.filter((c) => believable(c, owns))) {
         for (const fp of extractFingerprints(c.body ?? ""))
             fingerprints.add(fp);
     }
@@ -81052,7 +81097,7 @@ async function collectPostedFingerprints(gh, ref, pull) {
         issue_number: pull,
         per_page: 100,
     });
-    for (const c of issueComments) {
+    for (const c of issueComments.filter((c) => believable(c, owns))) {
         for (const fp of extractFingerprints(c.body ?? ""))
             fingerprints.add(fp);
     }
@@ -81071,7 +81116,9 @@ async function summaryComments(gh, ref, pull) {
 async function findSummaryComment(gh, ref, pull, owns, createIfNotOwned = false) {
     const comments = await summaryComments(gh, ref, pull);
     const own = owns ? comments.find(owns) : undefined;
-    const found = own ?? (owns && createIfNotOwned ? undefined : comments[0]);
+    // A maintainer's CLI run may update the Action's. The App only ever reads its
+    // own back, so it must not write into anyone else's.
+    const found = own ?? (createIfNotOwned ? undefined : comments.find((c) => believable(c)));
     return found ? { id: found.id, body: found.body ?? "" } : null;
 }
 /** What the last review by this identity left behind. Nobody else's word is taken. */
@@ -83378,6 +83425,7 @@ async function verify(opts) {
 
 
 
+
 const CONFIG_PATH = ".github/ai-review.yml";
 async function loadRepoConfig(source, log) {
     const raw = await source.readConfig(CONFIG_PATH);
@@ -83394,11 +83442,15 @@ async function loadRepoConfig(source, log) {
 }
 /**
  * A file only counts as reviewed if its group ran, its findings were checked,
- * and the model saw all of it.
+ * and the model saw all of it as the file list names it.
  */
 function fullyReviewed(files, contexts, missed) {
     const failed = new Set(missed);
-    return files.filter((f) => !failed.has(f.path) && contexts.get(f.path)?.numberedContent != null);
+    return files.filter((f) => {
+        const context = contexts.get(f.path);
+        // A push during the run can list a newer blob than the body that was read.
+        return !failed.has(f.path) && context?.numberedContent != null && context.blobSha === f.sha;
+    });
 }
 /** Review a pull request on GitHub and, unless it is a dry run, post the result. */
 async function run(opts) {
@@ -83407,13 +83459,16 @@ async function run(opts) {
     let owner;
     const identity = () => (owner ??= commentOwner(gh, opts.appId));
     const seal = sealFor(opts.provider.apiKey, `${ref.owner}/${ref.repo}`, pull);
-    const result = await reviewSource(source, opts, () => collectPostedFingerprints(gh, ref, pull), async () => {
+    const result = await reviewSource(source, opts, async () => collectPostedFingerprints(gh, ref, pull, opts.dryRun ? null : await identity()), async () => {
         const owns = seal ? await identity() : null;
         return seal && owns ? loadReviewState(gh, ref, pull, owns, seal) : null;
     });
     if (opts.dryRun || (result.files.length === 0 && result.carried.paths.length === 0))
         return result;
-    if (result.cfg.incremental && !seal) {
+    if (result.cfg.incremental && !isTrustedAuthor(result.pr.authorAssociation)) {
+        opts.log?.("the author is not an owner, member or collaborator: every push reviews every file");
+    }
+    else if (result.cfg.incremental && !seal) {
         opts.log?.("no API key that can sign the review record: every push reviews every file");
     }
     const outcome = await postReview({
@@ -83422,7 +83477,7 @@ async function run(opts) {
         inline: result.split.inline,
         summary: result.summary,
         state: result.state && seal ? encodeState(result.state, seal) : "",
-        owns: result.cfg.incremental ? await identity() : null,
+        owns: await identity(),
         createIfNotOwned: opts.appId !== undefined,
     });
     opts.log?.(outcome.degraded
@@ -83456,11 +83511,13 @@ async function reviewSource(source, opts, postedBefore = async () => new Set(), 
         const fileConventions = await collectConventions(source);
         conventions = [fileConventions, opts.teamRules ?? ""].filter((s) => s.trim()).join("\n\n");
     }
-    // A dry run writes no state and reads none: it is how models are compared.
-    const incremental = cfg.incremental && !opts.dryRun;
+    // A dry run writes no state and reads none: it is how models are compared. An
+    // outsider can steer a review of their own change to a clean result, so theirs
+    // is never remembered.
+    const incremental = cfg.incremental && !opts.dryRun && isTrustedAuthor(pr.authorAssociation);
     const stateKey = reviewFingerprint(cfg, opts.provider.baseUrl, conventions);
-    const previous = incremental && !opts.full && reviewable.length > 0 ? await reviewedBefore() : null;
-    const { changed, unchanged, findings } = carryOver(reviewable, previous, stateKey);
+    const previous = incremental && reviewable.length > 0 ? await reviewedBefore() : null;
+    const { changed, unchanged, findings } = carryOver(reviewable, opts.full ? null : previous, stateKey);
     const carried = { paths: unchanged.map((f) => f.path), findings };
     if (incremental)
         log(`${unchanged.length} file(s) unchanged since the last review`);
@@ -83552,20 +83609,24 @@ async function reviewSource(source, opts, postedBefore = async () => new Set(), 
     });
     const usage = addUsage(found.usage, checked.usage);
     const models = [...new Set([...found.servedBy, ...checked.servedBy])].sort();
+    const missed = [...found.failures.flatMap((f) => f.paths), ...checked.unchecked];
+    // Files over the cap were due again too, and nobody looked at them.
+    const pending = [...changed.slice(cfg.maxFiles), ...files.filter((f) => missed.includes(f.path))];
+    const reported = checked.survivors.filter((f) => meetsBar(f, cfg));
+    const notRechecked = stillOpen(previous, pending, [...reported, ...checked.refuted]);
+    // The score describes the code as it stands, not only what was looked at.
+    const open = [...reported, ...carried.findings, ...notRechecked];
+    const done = fullyReviewed(files, contextsByPath, missed);
+    const state = incremental
+        ? buildState({ fingerprint: stateKey, files: [...unchanged, ...done], pending, findings: open })
+        : null;
     // The ledger must carry forward everything already known plus everything
     // reported now, or a summary-only finding reappears on the next push.
     const knownFingerprints = [
         ...alreadyPosted,
         ...checked.survivors.filter((f) => !split.belowBar.includes(f)).flatMap(reportedKeys),
-        ...carried.findings.flatMap(reportedKeys),
+        ...[...carried.findings, ...notRechecked].flatMap(reportedKeys),
     ];
-    // The score describes the code as it stands, carried-over files included.
-    const open = [...checked.survivors.filter((f) => meetsBar(f, cfg)), ...carried.findings];
-    const missed = [...found.failures.flatMap((f) => f.paths), ...checked.unchecked];
-    const done = fullyReviewed(files, contextsByPath, missed);
-    const state = incremental
-        ? buildState({ fingerprint: stateKey, files: [...unchanged, ...done], findings: open })
-        : null;
     const summary = renderSummary({
         split,
         refuted: checked.refuted,
@@ -83578,7 +83639,7 @@ async function reviewSource(source, opts, postedBefore = async () => new Set(), 
         knownFingerprints,
         dryRun: opts.dryRun,
         risk: renderRiskSection(open),
-        carried,
+        carried: { ...carried, notRechecked },
     });
     return {
         pr, cfg, split,
@@ -83590,7 +83651,7 @@ async function reviewSource(source, opts, postedBefore = async () => new Set(), 
         survivors: checked.survivors,
         failures: found.failures,
         files,
-        carried,
+        carried: { ...carried, notRechecked },
         state,
     };
 }

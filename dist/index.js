@@ -80025,6 +80025,7 @@ async function getPullRequest(gh, ref, pull) {
         author: data.user?.login ?? "unknown",
         url: data.html_url,
         authorAssociation: data.author_association,
+        headOwner: data.head.repo?.owner?.login,
         isFork: data.head.repo?.full_name !== `${ref.owner}/${ref.repo}`,
     };
 }
@@ -81058,6 +81059,14 @@ const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
  */
 function isTrustedAuthor(association) {
     return typeof association === "string" && TRUSTED_ASSOCIATIONS.has(association);
+}
+/**
+ * Whether only people who belong to the repository can push to a pull request.
+ * The author alone does not say so: a maintainer can open one from an outsider's
+ * fork, and the outsider can still push to it.
+ */
+function isTrustedPull(pr) {
+    return isTrustedAuthor(pr.authorAssociation) && (!pr.isFork || pr.headOwner === pr.author);
 }
 
 ;// CONCATENATED MODULE: ./src/github/comments.ts
@@ -83465,8 +83474,8 @@ async function run(opts) {
     });
     if (opts.dryRun || (result.files.length === 0 && result.carried.paths.length === 0))
         return result;
-    if (result.cfg.incremental && !isTrustedAuthor(result.pr.authorAssociation)) {
-        opts.log?.("the author is not an owner, member or collaborator: every push reviews every file");
+    if (result.cfg.incremental && !isTrustedPull(result.pr)) {
+        opts.log?.("someone outside the repository can push to this pull request: every push reviews every file");
     }
     else if (result.cfg.incremental && !seal) {
         opts.log?.("no API key that can sign the review record: every push reviews every file");
@@ -83514,7 +83523,7 @@ async function reviewSource(source, opts, postedBefore = async () => new Set(), 
     // A dry run writes no state and reads none: it is how models are compared. An
     // outsider can steer a review of their own change to a clean result, so theirs
     // is never remembered.
-    const incremental = cfg.incremental && !opts.dryRun && isTrustedAuthor(pr.authorAssociation);
+    const incremental = cfg.incremental && !opts.dryRun && isTrustedPull(pr);
     const stateKey = reviewFingerprint(cfg, opts.provider.baseUrl, conventions);
     const previous = incremental && reviewable.length > 0 ? await reviewedBefore() : null;
     const { changed, unchanged, findings } = carryOver(reviewable, opts.full ? null : previous, stateKey);

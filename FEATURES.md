@@ -562,8 +562,10 @@ a hash of its diff, the open findings, and a fingerprint of config, models,
 conventions and prompts. A file is recorded only if its request group ran, its
 findings could be verified and the model saw its full content; files over the
 cap or skipped are never recorded. The record is read only from PRism's own
-comment and only when it is the last thing in it. Anything wrong with it means a
-full review. The README lists when else that happens.
+comment, only when it is the last thing in it, and only with a valid HMAC-SHA256
+over the repository, pull number and data, keyed with the model API key.
+Anything wrong with it means a full review. The README lists when else that
+happens.
 
 ### 16 & 17. Focus categories and custom rules
 

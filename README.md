@@ -208,32 +208,41 @@ committing to it. Every key above has a kebab-case input equivalent — see
 
 PRism records in its summary comment which files it has reviewed. On the next
 push it reviews only the files whose content changed, sends the other files'
-diffs along as background (up to 8,000 tokens, in each of the two passes), and
-lists their open findings as carried over. The score still counts them.
+diffs to the find pass as background (up to 8,000 tokens), and lists their open
+findings as carried over. The score still counts them. The verify pass gets one
+of those diffs only when the finding names that file.
 
 It reviews everything when the config, models, team rules or prompts changed,
 when the record is missing or cannot be trusted, and when you ask: reopen the
 pull request (App and Action), re-run the workflow (Action), or pass `--full`
 (command line). A dry run is never incremental.
 
-The record is read only from a comment written by PRism itself: the App, or the
-account behind the token. With the default Action token that account is
-`github-actions[bot]`, which every workflow in the repository shares, so a
-workflow that copies pull request text into a comment can forge a record.
+The record is believed only in a comment written by PRism itself (the App, or
+the account behind the token) and only with a valid signature, keyed with your
+model API key and tied to the repository and pull request. A new key means one
+full review. Without a key of at least 16 characters, as with most local model
+servers, nothing is recorded and every push reviews every file.
 
-The limit of this: a change that breaks an unchanged file is only caught if the
-model sees it from the background diffs. Set `incremental: false` to review
-every file on every push.
+Limits:
 
-Input of a second push, on synthetic pull requests with a fake model
-(`npm run bench:incremental`; token estimate, not a bill):
+- A change that breaks an unchanged file is only caught if the model sees it
+  from the background diffs.
+- A finding in an unchanged file stays listed until that file changes or
+  everything is reviewed again, even if a change elsewhere fixed it.
+
+Set `incremental: false` to review every file on every push.
+
+Input of a second push, on synthetic pull requests with a fake model that
+reports a finding in up to three of the files (`npm run bench:incremental`;
+token estimate, not a bill). Part of the saving is not re-checking the findings
+in unchanged files.
 
 | Pull request | Off | On |
 |---|---|---|
-| 20 files of 300 lines, 2 changed | 138,532 | 49,002 (2.8x less) |
+| 20 files of 300 lines, 2 changed | 145,090 | 33,900 (4.3x less) |
 | 20 files, all changed | 145,090 | 145,090 |
-| 3 files of 100 lines, 1 changed | 10,837 | 8,389 (1.3x less) |
-| 3 new files, 1 changed | 15,877 | 15,949 (no saving) |
+| 3 files of 100 lines, 1 changed | 16,393 | 7,220 (2.3x less) |
+| 3 new files of 100 lines, 1 changed | 23,953 | 12,260 (2.0x less) |
 
 ### A note on `verify_model`
 

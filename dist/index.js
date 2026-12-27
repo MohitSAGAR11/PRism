@@ -83332,9 +83332,9 @@ const VERIFY_MAX_TOKENS = 8_000;
 /**
  * Second pass: try to knock every finding down before it reaches the PR.
  *
- * Runs on `verifyModel`, which defaults to the find model but is a separate
- * config key precisely so a team can point it at a different model and get an
- * independent opinion instead of one model grading its own homework.
+ * Runs on `verifyModel`. By default that is a model from another provider, for
+ * an independent opinion instead of one model grading its own homework. Setting
+ * only `model` uses that model for both passes.
  *
  * A verification that errors keeps the finding but caps its confidence -- an
  * infrastructure failure should not silently delete a real bug, nor promote an

@@ -24,8 +24,8 @@ wrong.
 cp .env.example .env      # then put your OpenRouter key in it
 ```
 
-`.env` is read by `cli.ts`, `eval.ts` and the `scripts/` tools. It is *not* read
-by the Action, which takes its configuration from workflow inputs. A real
+`.env` is read by `npm run review`, `eval.ts`, the server and the `scripts/` tools. It is
+*not* read by the Action, which takes its configuration from workflow inputs. A real
 environment variable always wins over the file, so `export` still works and
 still overrides.
 
@@ -47,17 +47,19 @@ nobody.
 
 ```bash
 npm run typecheck     # must be silent
-npm test              # 87 tests, 5 files
+npm test              # 535 tests in 33 files; 11 more need a test MongoDB
 ```
 
 Per-file, when you want a fast loop:
 
 ```bash
-npm test -- diff       # 15  the diff parser
-npm test -- filters    # 14  skip rules and glob matching
-npm test -- review     # 26  config, fingerprints, the bar, split routing, summary
-npm test -- collect    # 11  grouping, context rendering, the concurrency pool
-npm test -- llm        # 21  endpoint capabilities, usage accounting, budget
+npm test -- diff         # 15  the diff parser
+npm test -- filters      # 14  skip rules and glob matching
+npm test -- review.test  # 35  config, fingerprints, the bar, split routing, summary
+npm test -- collect      # 11  grouping, context rendering, the concurrency pool
+npm test -- llm          # 24  endpoint capabilities, usage accounting, budget
+npm test -- incremental  # 37  which files a later push reviews again
+npm test -- trust        # 44  whose comments and pull requests count
 ```
 
 ### What each group defends

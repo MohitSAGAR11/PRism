@@ -128,8 +128,9 @@ focus: [bug, edge-case, security]
 
 **The flow.**
 
-1. `getFileContent()` reads the config path at the PR's head SHA — so a PR that
-   edits the config is reviewed under the new config.
+1. `readConfig()` reads the config path. The App and `pull_request_target` runs take
+   it from the base commit, so a pull request cannot change how it is reviewed. A
+   plain `pull_request` run, the CLI and the demo take it from the head commit.
 2. `parseFileConfig()` parses YAML and validates it with a `.strict()` zod
    object. An unrecognised key is an *error*: a typo like `sevrity_threshold`
    fails loudly instead of being silently ignored.

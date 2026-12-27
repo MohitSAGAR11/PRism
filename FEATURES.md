@@ -557,7 +557,9 @@ Kebab-case for Action inputs, snake_case in YAML.
 
 **Files:** `src/review/incremental.ts`, `src/github/identity.ts`
 
-The summary comment ends with a hidden record: each reviewed file's blob SHA and
+Only pull requests whose `author_association` is owner, member or collaborator
+are reviewed incrementally; an outsider could steer a clean result and have it
+carried. The summary comment ends with a hidden record: each reviewed file's blob SHA and
 a hash of its diff, the open findings, and a fingerprint of config, models,
 conventions and prompts. A file is recorded only if its request group ran, its
 findings could be verified and the model saw its full content; files over the

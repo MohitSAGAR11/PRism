@@ -468,8 +468,13 @@ npm run build
 node dist/index.js
 ```
 
-Must print exactly `::error::Input required and not supplied: openrouter-api-key`
-and exit non-zero. That specific message — not a stack trace, not a
+Must print exactly this line and exit non-zero:
+
+```
+::error::No API key. Pass api-key from a repository secret, and check that the secret exists.
+```
+
+That specific message — not a stack trace, not a
 module-resolution error — is what proves the ~8 MB bundle parsed and started
 executing `main()`. Anything else means the bundling step is broken, not the
 input validation.

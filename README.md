@@ -3,6 +3,8 @@
 An AI code reviewer for pull requests. On every push it fetches the diff, asks a
 model to find defects, asks a second model to **refute** each one, and posts what
 survives: inline where it can anchor the comment, in a summary where it can't.
+On later pushes it reviews only the [files that changed](#later-pushes), if the
+author has access to the repository.
 
 You bring the API key and choose the models. [OpenRouter](https://openrouter.ai),
 OpenAI, Groq, Together and any other OpenAI-compatible URL work.
@@ -47,10 +49,10 @@ Three mechanisms carry most of the weight:
 
 **Two passes.** Pass 1 finds. Pass 2 is adversarial — each finding goes back with
 its file context and the instruction to assume it is wrong and look for the
-reason, where *uncertainty counts as a refutation, not a pass*. Roughly doubles
-cost and is the single biggest lever on precision. `verify_model` is a separate
-config key so pass 2 can be a different model, and not one model grading its own
-homework.
+reason, where *uncertainty counts as a refutation, not a pass*. It costs one more
+model call for each finding, and it is the main guard against false alarms.
+`verify_model` is a separate config key so pass 2 can be a different model, and
+not one model grading its own homework.
 
 **A required failure scenario.** Every finding must name concrete inputs and the
 resulting wrong behaviour — `orders=[] makes total() divide by zero`. This is a
@@ -77,10 +79,11 @@ what was missed and what it does not cover.
   that makes the code fail and, where there is one, a suggested change you can
   commit from GitHub.
 - **One summary comment**, rewritten on every push: a quality score out of 100, a
-  recommendation, and the riskiest lines. Folded below it are the findings from
-  earlier pushes that still apply, those below the bar, those the second model
-  refuted and why, and the files it skipped. The last lines name the models that
-  answered and what the review used.
+  recommendation, and the riskiest lines. It lists the findings that did not fit
+  inline and, after a later push, the open ones in files it did not review again.
+  Folded below are the findings it already reported, those below the bar, those
+  the second model refuted and why, and the files it skipped. The last lines name
+  the models that answered and what the review used.
 
 The score is calculated from the findings, not asked of a model, so the same
 findings always give the same score. It is advice: PRism never approves or blocks.
@@ -104,17 +107,18 @@ What it does after that:
 
 | When | PRism |
 |---|---|
-| A pull request is opened, pushed to, or marked ready | reviews it. Drafts wait until they are ready |
+| A pull request is opened or marked ready | reviews it. Drafts wait until they are ready |
+| You push to it again | reviews the [files that changed](#later-pushes) since its last review, or every file if the author has no access to the repository |
 | You push again during a review | drops the old review and starts on the new commit |
-| You reopen a pull request | reviews it again, even if the commit has not changed |
+| You reopen a pull request | reviews every file again, even if the commit has not changed |
 | One of your two models is overloaded | lets the other one take over (OpenRouter only) |
 | A review cannot run | says why in one comment, and removes it after the next review that works |
-| A pull request is merged | learns your team's conventions from recent merges |
+| You add a key or a repository, or a pull request is merged | learns your team's conventions from the last 10 merged pull requests |
 | You uninstall it | deletes your API key, models, rules and settings |
 
-On the settings page you can switch learned rules off, write your own, and borrow
-conventions from up to 10 other repositories, including public ones. Learning uses
-your key too.
+On the settings page you can tell it to learn now, switch learned rules off, write
+your own, and borrow conventions from up to 10 other repositories, including public
+ones. Learning uses your key too.
 
 Free models work, with limits. On OpenRouter an account without credits gets 50
 free requests a day, and a small review takes about 5.
@@ -125,7 +129,8 @@ in the installation, because it pays for all of them.
 
 ### Command line
 
-The package is not on npm yet, so install it from source:
+The package is not on npm yet, so install it from source. You need Node 20.19 or
+newer:
 
 ```bash
 git clone https://github.com/MohitSAGAR11/PRism prism
@@ -137,21 +142,24 @@ npm install --global ./cli
 prism-reviewer init                  # save a key, choose models
 prism-reviewer review                # your local changes
 prism-reviewer review owner/repo#123 # a pull request; prints, posts nothing
+prism-reviewer learn owner/repo      # learn the team's rules from merged pull requests
 ```
 
-See [`cli/README.md`](cli/README.md) for the rest, including local models.
+See [`cli/README.md`](cli/README.md) for the rest, including `--post` and local
+models.
 
 ### GitHub Action
 
-`prism-reviewer setup` writes this workflow and can store the secret for you.
-By hand, add the key as a repository secret named `PRISM_API_KEY`, then:
+`prism-reviewer setup` writes this workflow with your saved provider and models
+filled in, and can store the secret for you. By hand, add the key as a repository
+secret named `PRISM_API_KEY`, then:
 
 ```yaml
 # .github/workflows/prism.yml
 name: PRism review
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read        # never `write`
@@ -163,6 +171,7 @@ concurrency:
 
 jobs:
   review:
+    if: ${{ !github.event.pull_request.draft }}   # drafts wait until they are ready
     runs-on: ubuntu-latest
     steps:                # no checkout needed -- see Security
       - uses: MohitSAGAR11/PRism@main
@@ -172,21 +181,26 @@ jobs:
           # model: gpt-5.5                        # required with another base-url
 ```
 
-Workflows that pass `openrouter-api-key` keep working.
+Most of the [settings below](#configure) can also be inputs. Two more inputs are
+`pull-number`, for events that carry no pull request, and `dry-run`, which posts
+nothing. The job summary shows the review, and the outputs are `findings`,
+`inline-comments`, `models` and `cost-usd` (empty when the provider reports no
+cost). Workflows that pass `openrouter-api-key` keep working.
 
 ## Configure
 
 Drop a `.github/ai-review.yml` in the repo being reviewed. Every key is
 optional; see [`.github/ai-review.yml`](.github/ai-review.yml) for a worked
-example. The schema is **strict** — an unrecognised key is an error, so a typo
-like `sevrity_threshold` fails loudly instead of being silently ignored.
+example. The schema is **strict**: if a key is misspelt or a value is not allowed,
+PRism ignores the whole file and reviews with the defaults. It says so in the
+Action's job log and in the terminal. With the App, only the server's log shows it.
 
 | Key | Default | What it does |
 |---|---|---|
 | `model` | `z-ai/glm-5.3-flash` | Pass 1. Carries the diff and file bodies, so most of the cost. |
 | `verify_model` | `deepseek/deepseek-v4-flash` | Pass 2. Defaults to `model` if you set `model` and nothing else. |
-| `fallback_models` | `[]` | Automatic failover if the primary is unavailable. |
-| `effort` | `high` | Reasoning effort: `low`, `medium`, `high`. |
+| `fallback_models` | `[]` | Automatic failover if the primary is unavailable. OpenRouter only. |
+| `effort` | `high` | Reasoning effort: `low`, `medium`, `high`. OpenRouter only, and only if the model and its fallbacks support it. |
 | `severity_threshold` | `medium` | Minimum severity for a comment. |
 | `min_confidence` | `0.7` | Minimum calibrated confidence. |
 | `max_inline_comments` | `15` | Overflow is demoted to the summary, never dropped. |
@@ -198,11 +212,22 @@ like `sevrity_threshold` fails loudly instead of being silently ignored.
 
 With the App, the key and models come from the settings page. With the App and
 under `pull_request_target`, this file is read from the **base** branch, so a pull
-request cannot change how it is reviewed or what it costs you.
+request cannot change its own settings or pick a costlier model.
 
 Action inputs override the file, so a workflow can tune a repo without
-committing to it. Every key above has a kebab-case input equivalent — see
-[`action.yml`](action.yml).
+committing to it. Every key has a kebab-case input, such as `verify-model`, except
+`max_files`, `incremental` and `custom_rules`. See [`action.yml`](action.yml).
+
+### Your team's conventions
+
+If the repository has a `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md` (also in
+`.github/`) or `.editorconfig`, PRism reads it before the review and judges the
+code by it. There is nothing to set up. Long files are cut, to about 2,000 tokens
+each and 6,000 in total. The App adds the rules from its settings page, and the
+command line adds what `prism-reviewer learn` saved.
+
+These files come from the pull request's own branch, so a pull request can change
+them for its own review. See [Prompt injection](#prompt-injection).
 
 ### Later pushes
 
@@ -219,9 +244,9 @@ pull requests are reviewed in full on every push. (GitHub may report a private
 organisation member as a contributor, which also means a full review.)
 
 It reviews everything when the config, models, team rules or prompts changed,
-when the record is missing or cannot be trusted, and when you ask: reopen the
-pull request (App and Action), re-run the workflow (Action), or pass `--full`
-(command line). A dry run is never incremental.
+when the record is missing, does not fit in the comment or cannot be trusted, and
+when you ask: reopen the pull request (App and Action), re-run the workflow
+(Action), or pass `--full` (command line). A dry run is never incremental.
 
 The record is believed only in a comment written by PRism itself (the App, or
 the account behind the token) and only with a valid signature, keyed with your
@@ -231,6 +256,8 @@ servers, nothing is recorded and every push reviews every file.
 
 Limits:
 
+- It has not been tried on a real pull request yet. The numbers below come from
+  synthetic ones.
 - A change that breaks an unchanged file is only caught if the model sees it
   from the background diffs.
 - A finding in an unchanged file stays listed until that file changes or
@@ -293,19 +320,21 @@ A real environment variable always wins over `.env`. You do **not** need a
 The published command line never reads a `.env` file, so a key in a project you
 happen to be in is not picked up.
 
-Three tools worth knowing:
+Four tools worth knowing:
 
 ```bash
 npm run check:plumbing -- 'owner/repo#123'   # everything except the model calls
 npm run check:model                          # can these models serve at all?
 npm run check:verifier -- <model>            # can it tell real bugs from lookalikes?
+npm run eval -- --models <model>,<model>     # score models on pull requests you labelled
 ```
 
 `check:plumbing` prints file classification, anchorable line counts, group sizes
 and prompt token counts against a real PR without spending a token — it's the
 first thing to reach for when a review comes back wrong and you need to know
 whether the bug is in fetching/parsing or in the model call. `--show-prompt`
-dumps the exact payload.
+dumps the exact payload. `eval` runs on OpenRouter and needs a file with your
+labels; see [`fixtures/README.md`](fixtures/README.md).
 
 See [TESTING.md](TESTING.md) for how to exercise every feature, cheapest first, and
 [FEATURES.md](FEATURES.md) for what each one does.
@@ -387,7 +416,8 @@ One Docker service runs the App, the settings page and the demo. Without the
    installation*. To let other accounts install it, choose *Any account*.
 2. **Create a MongoDB database**, such as a free Atlas cluster.
 3. **Deploy on Render:** New → Blueprint → this repository. It reads
-   [`render.yaml`](render.yaml) and asks for the values below.
+   [`render.yaml`](render.yaml), creates `ENCRYPTION_KEY` and `SESSION_SECRET`
+   itself, and asks for the other values.
 4. **Point the App at it**, with the address Render gives you:
    - Webhook URL: `https://<address>/api/github/webhook`
    - Callback URL: `https://<address>/api/auth/github/callback`
@@ -397,11 +427,15 @@ One Docker service runs the App, the settings page and the demo. Without the
 | `GITHUB_APP_ID` | yes | From the App's page. Turns App mode on. |
 | `GITHUB_APP_PRIVATE_KEY` | yes | The `.pem`, as one line with `\n` for each newline. |
 | `GITHUB_WEBHOOK_SECRET` | yes | 16+ characters, the same as in the App. |
-| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `SESSION_SECRET` | for the settings page | All three or none. |
-| `MONGODB_URL` | recommended | Without it, rules and keys vanish on restart. |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `SESSION_SECRET` | for the settings page | All three or none. `SESSION_SECRET` needs 32+ characters. |
+| `MONGODB_URL` | recommended | Without it, rules and keys vanish on restart. `MONGODB_DB` sets the database name, default `prism`. |
 | `ENCRYPTION_KEY` | with `MONGODB_URL` | 32+ characters. Encrypts saved API keys (AES-256-GCM). Keep a copy: if it changes, every key has to be entered again. |
 | `PUBLIC_URL` | no | For links in comments. Render's address is found automatically. |
+| `OAUTH_REDIRECT_URI` | no | The callback URL to use, if the App has several. |
 | `APP_REVIEWS_PER_DAY` | no | Per installation, default 100. Failed attempts count, and a restart resets it. |
+| `MAX_CONCURRENT_APP_REVIEWS` | no | Reviews at the same time, default 2. The others wait. |
+| `APP_REVIEW_TIMEOUT_SEC` | no | A review that takes longer is stopped, default 600. |
+| `MAX_TEAM_RULES` | no | Team rules used in one review, default 40. |
 
 GitHub never retries a webhook, and a free host that is asleep misses the first
 one. So after it starts, and every five minutes, the App asks GitHub to resend
@@ -425,8 +459,8 @@ docker run --rm -p 8787:8787 --env-file .env prism-demo
 | Variable | Required | Notes |
 |---|---|---|
 | `OPENROUTER_API_KEY` | recommended | Shared model key. Without it, visitors must bring their own. The default models need credits; for free ones, set `REVIEW_MODEL` and `REVIEW_VERIFY_MODEL`. |
-| `GITHUB_TOKEN` | recommended | A fine-grained token with **no repository access** (public read only). Without one, GitHub's anonymous limit is 60 requests/hour, which a handful of reviews will exhaust. |
-| `TRUST_PROXY` | yes, on Railway | `1`, so rate limits key on the visitor's IP (the last `X-Forwarded-For` hop, which the proxy appends) rather than the proxy's. Leave unset when the server is reached directly. |
+| `GITHUB_TOKEN` | recommended | A fine-grained token with **no repository access** (public read only). Without one, GitHub's anonymous limit is 60 requests/hour, which a handful of reviews will exhaust. The App uses it too, to learn from public repositories. |
+| `TRUST_PROXY` | yes, on Render and Railway | `1`, so rate limits key on the visitor's IP (the last `X-Forwarded-For` hop, which the proxy appends) rather than the proxy's. `render.yaml` sets it. Leave unset when the server is reached directly. |
 | `PORT` | no | Railway injects it; defaults to 8787. |
 
 ## Cost
@@ -439,11 +473,14 @@ report a cost, so only token counts are shown.
 - **Pass 1** scales with diff size plus file bodies. The dominant cost.
 - **Pass 2** is one small call per candidate finding. Cheap individually, but a
   noisy pass 1 makes it expensive. Precision saves money twice.
+- **Later pushes** cost less when only some of the files changed. See
+  [Later pushes](#later-pushes) for estimates.
 - **A lockfile-only PR costs exactly nothing.** Filtering happens before any
-  model call, so zero reviewable files means zero requests.
+  model call, so zero reviewable files means zero requests, and no comment.
 
-Levers, cheapest first: lower `effort`; raise `severity_threshold` so fewer
-findings reach the verify pass; point `model` at a cheaper slug.
+Levers: lower `effort`, add files that need no review to `paths_ignore`, or point
+`model` at a cheaper slug. Raising `severity_threshold` saves nothing, because it
+is applied after both passes.
 
 One thing to watch: the budget is derived from the model's real context window,
 so a million-token model packs almost any PR into a single request. That's
@@ -472,14 +509,26 @@ executes nothing from the pull request. Concretely:
 
 ### Prompt injection
 
-All PR content — description and code alike — is untrusted input. It is wrapped
-in explicit `<pull_request>` delimiters, and the prompt states that the content
-is material to analyse and never instruction to follow, and that an attempt to
-redirect the reviewer is itself a security finding.
+The description and the code of a pull request are untrusted input. They are
+wrapped in explicit `<pull_request>` delimiters, and the prompt states that the
+content is material to analyse and never instruction to follow, and that an
+attempt to redirect the reviewer is itself a security finding.
+
+The [convention files](#your-teams-conventions) are the exception. They are sent
+as the team's own rules, but they come from the pull request's branch, so a pull
+request that edits them can soften its own review. Check changes to those files
+yourself.
 
 The structural mitigation matters more than the prompt: **the bot cannot approve
 or merge.** It is comment-only, with no `contents: write`. The worst outcome of a
 successful injection is a wrong comment.
+
+### Hidden markers
+
+PRism keeps notes in hidden markers in its comments, such as which findings it has
+already reported. It believes a marker only in its own comments and in those by a
+bot, owner, member or collaborator, so an outsider cannot hide a finding by pasting
+one. The App edits and deletes only its own comments.
 
 ## Development
 
@@ -491,10 +540,23 @@ npm run build       # rebuilds dist/ (the Action)
 npm run build:cli   # rebuilds cli/dist/ (the npm package, not committed)
 ```
 
+`npm test` runs 535 tests in 33 files. It needs no API key and calls no model. 11
+more tests run when `MONGODB_TEST_URL` points at a throwaway MongoDB.
+
 `dist/` is committed, because the Action runtime loads `dist/index.js` directly
 with no install step. **It must be rebuilt in the same commit as any `src/`
 change**, or CI silently runs stale code. This is the easiest way to ship a fix
 that does nothing.
+
+## Limits
+
+- It can miss real bugs and it can be wrong. The field test is small, and it ran
+  before later pushes became incremental.
+- So far only the author's own account has installed the App.
+- It works with github.com, not with GitHub Enterprise Server.
+- A suggested change covers one line only.
+- The App's queue is in memory. A restart drops the reviews that are waiting or
+  running, and the next push starts a new one.
 
 ## Non-goals
 

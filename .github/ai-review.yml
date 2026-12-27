@@ -4,8 +4,9 @@
 # edit. Every key is optional, and Action inputs in the workflow override
 # anything set here.
 #
-# The schema is strict -- an unrecognised key is an error, not a warning, so a
-# typo like `sevrity_threshold` fails loudly instead of being silently ignored.
+# The schema is strict: with an unrecognised key, such as the typo
+# `sevrity_threshold`, the whole file is ignored and the defaults are used. The
+# log says so.
 
 # --- Models ----------------------------------------------------------------
 

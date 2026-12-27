@@ -21,7 +21,7 @@ prism-reviewer setup`;
 const WORKFLOW = `name: PRism review
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read        # never write
@@ -29,6 +29,8 @@ permissions:
 
 jobs:
   review:
+    # drafts wait until they are ready
+    if: \${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: MohitSAGAR11/PRism@main

@@ -66,8 +66,8 @@ workflow, or let `prism-reviewer setup` write it.
 | `models` | Which models actually served — a fallback shows up here |
 
 > **Zero-cost case.** Filtering happens before any model call, so a lockfile-only
-> PR costs exactly nothing: `run()` short-circuits at zero reviewable files and
-> renders a "no issues" summary without a single request.
+> PR costs exactly nothing: `run()` short-circuits at zero reviewable files
+> without a single request, and posts nothing.
 
 ### 2. Command line: a pull request or your local changes
 
@@ -129,13 +129,13 @@ focus: [bug, edge-case, security]
 **The flow.**
 
 1. `readConfig()` reads the config path. The App and `pull_request_target` runs take
-   it from the base commit, so a pull request cannot change how it is reviewed. A
+   it from the base commit, so a pull request cannot change its own settings. A
    plain `pull_request` run, the CLI and the demo take it from the head commit.
 2. `parseFileConfig()` parses YAML and validates it with a `.strict()` zod
-   object. An unrecognised key is an *error*: a typo like `sevrity_threshold`
-   fails loudly instead of being silently ignored.
-3. A malformed file is logged and skipped — a bad config never takes the review
-   down; it falls back to defaults.
+   object. An unrecognised key, such as the typo `sevrity_threshold`, makes the
+   whole file invalid.
+3. An invalid file is logged and skipped — a bad config never takes the review
+   down; it falls back to defaults. With the App, only the server's log shows it.
 4. `resolveConfig()` merges: `input ?? file ?? default` for each key.
 
 > **The `verify_model` rule worth knowing.** If you set `model` and nothing else,
@@ -156,7 +156,7 @@ Before anything reaches a model, files are partitioned into *review* and
 |---|---|
 | `status === "removed"` | file deleted |
 | `hunks.length === 0` | no textual diff (binary or over GitHub's patch limit) |
-| binary extension | binary — 40+ extensions, png through wasm |
+| binary extension | binary — 37 extensions, such as png, pdf, zip and wasm |
 | built-in glob list | generated or vendored — `node_modules`, `dist`, `*.min.js`, lockfiles, `*.pb.go`, `__snapshots__` … |
 | `paths_ignore` | matched paths_ignore (your own globs) |
 | over `max_files` | over the 60-file cap |
@@ -293,7 +293,7 @@ fallback_models:
 
 **The flow.**
 
-1. `loadCatalogue()` fetches `/models` once per process and memoizes it. A
+1. `loadCatalogue()` fetches `/models` and keeps it for an hour. A
    catalogue miss is not fatal: an unknown model is assumed *capable* rather than
    degraded.
 2. `resolveRequestShape()` looks up `[model, ...fallback_models]` and takes the
@@ -408,12 +408,11 @@ min_confidence: 0.7          # 0-1, clamped locally
    stable output across runs.
 2. `meetsBar()` compares severity rank and clamped confidence.
 3. A miss lands in `belowBar` → the collapsed *"Below the reporting bar"* block,
-   and is deliberately *not* written into the dedupe ledger, so raising your bar
+   and is deliberately *not* written into the dedupe ledger, so lowering your bar
    later surfaces it.
 
 > **Turn it down first.** If the bot gets noisy, raise `severity_threshold`
-> before touching prompts: fewer findings reach the verify pass, so it's also the
-> cheapest lever.
+> before touching prompts. It saves no money: the bar is applied after both passes.
 
 ### 12. Inline placement, with a summary as the safety net
 
@@ -439,8 +438,8 @@ the summary rather than risking the whole post.
 4. `renderSummary()` composes the comment: headline, unanchored findings, then
    collapsed blocks for duplicates, below-bar, refuted, skipped files and review
    errors — plus a footer with models, usage and the reviewed SHA.
-5. The CLI renders the same data as plain text via `renderForTerminal()`, with
-   fingerprint markers stripped.
+5. The CLI renders the same data as plain text via `formatReport()`, without the
+   hidden markers.
 
 ### 13. Content-keyed fingerprints — no repeat comments
 
@@ -470,8 +469,9 @@ Only the diff is searched, so a copy of the line elsewhere in the file is not se
 
 **The flow.**
 
-1. `collectPostedFingerprints()` reads every review comment *and* every issue
-   comment on the PR, harvesting hidden HTML markers.
+1. `collectPostedFingerprints()` reads the review comments *and* issue comments on
+   the PR, harvesting hidden HTML markers. It believes only comments by PRism, a
+   bot, or an owner, member or collaborator.
 2. Matching findings go to `duplicates` and are never re-posted.
 3. Because the summary body is *rewritten* each run, the summary footer carries a
    hidden ledger of every fingerprint reported so far — otherwise a summary-only
@@ -501,7 +501,9 @@ in place* across pushes rather than piling up.
    body under *"Inline placement failed"* — losing placement beats losing the
    review.
 3. `upsertSummary()` searches existing comments for the hidden
-   `ai-review:summary` marker and updates that comment, or creates one if absent.
+   `ai-review:summary` marker and updates PRism's own, or creates one if absent.
+   Without one of its own, the Action or CLI may update a bot's or a maintainer's
+   instead. The App never does.
 4. The result reports `inlinePosted` and whether it degraded; the Action log says
    which happened.
 
@@ -534,15 +536,15 @@ both passes.
 
 ## Every knob, in one table
 
-Each row is settable three ways, with inputs and flags overriding the file.
+Inputs and flags override the file. A dash means there is no such way to set it.
 Kebab-case for Action inputs, snake_case in YAML.
 
 | YAML key | Action input | CLI flag | Default | What it does |
 |---|---|---|---|---|
 | `model` | `model` | `--model` | `z-ai/glm-5.3-flash` | Pass 1. Carries the diff and file bodies, so most of the cost. |
 | `verify_model` | `verify-model` | `--verify-model` | `deepseek/deepseek-v4-flash` | Pass 2. Follows `model` when you set one. |
-| `fallback_models` | `fallback-models` | — | `[]` | Failover list. Shapes the request to the weakest listed model. |
-| `effort` | `effort` | — | `high` | Reasoning effort: low / medium / high. |
+| `fallback_models` | `fallback-models` | — | `[]` | Failover list. Shapes the request to the weakest listed model. OpenRouter only. |
+| `effort` | `effort` | — | `high` | Reasoning effort: low / medium / high. OpenRouter only. |
 | `severity_threshold` | `severity-threshold` | `--severity` | `medium` | Minimum severity for a comment. |
 | `min_confidence` | `min-confidence` | — | `0.7` | Minimum calibrated confidence. |
 | `max_inline_comments` | `max-inline-comments` | `--max-inline` | `15` | Overflow is demoted to the summary, never dropped. |
@@ -659,8 +661,9 @@ npx tsx scripts/smoke-model.ts stealth/ox-alpha
 
 **Files:** `tests/`, `tsconfig.json`, `@vercel/ncc`
 
-Five vitest files — diff parsing, filters, context packing, LLM shaping, and the
-review/render/dedupe layer — all offline, no key needed.
+33 vitest files, all offline, no key needed. They cover the review pipeline, the
+App, the settings API, the demo server and the command line. The MongoDB tests run
+only when `MONGODB_TEST_URL` is set.
 
 ```bash
 npm install
@@ -748,10 +751,11 @@ nothing from the pull request. Three constraints protect that:
 
 **File:** `src/review/prompt.ts`
 
-All PR content — description and code alike — is untrusted input. It is wrapped
+The description and the code of a PR are untrusted input. They are wrapped
 in explicit `<pull_request>` delimiters, and the prompt states that the content
 is material to analyse and never instruction to follow; an attempt to redirect
-the reviewer is itself a security finding.
+the reviewer is itself a security finding. The convention files are the exception:
+they are read from the PR's own branch and sent as the team's rules.
 
 > **The structural mitigation matters more than the prompt.** The bot cannot
 > approve or merge. It is comment-only, with no `contents: write`. The worst
@@ -777,5 +781,4 @@ See [TEST-RESULTS.md](TEST-RESULTS.md).
 1. No approving or requesting changes — comment-only, by design.
 2. No repo-wide agentic exploration; it sees the diff, the changed files, and the
    convention files.
-3. No `@bot` reply conversations. An Action cannot listen for webhooks, so that
-   needs a hosted service.
+3. No `@bot` reply conversations. The App does not listen for comments.

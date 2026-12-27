@@ -5,6 +5,7 @@ import { createOctokit } from "./github/client.js";
 import { createClient, formatUsage } from "./llm/client.js";
 import { describeModelError, ModelUnavailableError } from "./llm/errors.js";
 import { isOpenRouter, normalizeBaseUrl, OPENROUTER_BASE_URL, type ModelProvider } from "./llm/provider.js";
+import { wantsFullReview } from "./review/incremental.js";
 import { run } from "./review/run.js";
 import { redactSecrets } from "./util/redact.js";
 
@@ -122,6 +123,11 @@ async function main(): Promise<void> {
     // from a fork gets no secrets, so there a branch may try out new settings.)
     configFromBase: github.context.eventName !== "pull_request",
     dryRun,
+    full: wantsFullReview(
+      github.context.eventName,
+      github.context.payload.action,
+      Number(process.env.GITHUB_RUN_ATTEMPT ?? 1),
+    ),
     log: (m) => core.info(m),
   });
 
@@ -139,6 +145,7 @@ async function main(): Promise<void> {
     .addRaw(
       [
         `Files reviewed: ${result.filesReviewed}`,
+        `Unchanged files carried over: ${result.carried.paths.length}`,
         `Inline comments: ${result.split.inline.length}`,
         `Summary-only findings: ${result.split.summaryOnly.length}`,
         `Refuted by verification: ${result.refuted.length}`,

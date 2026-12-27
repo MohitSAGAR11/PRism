@@ -250,6 +250,8 @@ function fakeRunResult(): RunResult {
     survivors,
     failures: [],
     files: [FILE],
+    carried: { paths: [], findings: [] },
+    state: "",
   };
 }
 

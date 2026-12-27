@@ -38,6 +38,8 @@ export type FileStatus =
 export interface ParsedFile {
   path: string;
   previousPath?: string;
+  /** Blob at head, when the source knows it. */
+  sha?: string;
   status: FileStatus;
   hunks: Hunk[];
   /**
@@ -123,6 +125,7 @@ export interface RawPullFile {
   status: string;
   patch?: string | null | undefined;
   previous_filename?: string | null | undefined;
+  sha?: string | null | undefined;
 }
 
 export function parseFile(file: RawPullFile): ParsedFile {
@@ -149,6 +152,7 @@ export function parseFile(file: RawPullFile): ParsedFile {
     lineContent,
   };
   if (file.previous_filename) parsed.previousPath = file.previous_filename;
+  if (file.sha) parsed.sha = file.sha;
   return parsed;
 }
 

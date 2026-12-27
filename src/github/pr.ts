@@ -46,6 +46,7 @@ export async function listChangedFiles(
       status: f.status,
       patch: f.patch,
       previous_filename: f.previous_filename,
+      sha: f.sha,
     }),
   );
 }

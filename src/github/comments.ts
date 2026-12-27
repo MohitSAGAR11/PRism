@@ -1,4 +1,6 @@
 import type { GitHubClient, RepoRef } from "./client.js";
+import type { Owns } from "./identity.js";
+import { parseState, type ReviewState } from "../review/incremental.js";
 import { extractFingerprints } from "../review/schema.js";
 import { SHA_PREFIX, SUMMARY_MARKER, type InlineComment } from "../review/render.js";
 
@@ -9,7 +11,16 @@ export interface PostOptions {
   headSha: string;
   inline: InlineComment[];
   summary: string;
+  /** Hidden marker for the next run. It has to end the comment to be read. */
+  state?: string;
+  /** Tells the running identity's comments apart, so its own summary is the one updated. */
+  owns?: Owns | null;
+  /** Never update a summary the identity does not own. */
+  createIfNotOwned?: boolean;
 }
+
+/** GitHub refuses a longer comment. */
+const MAX_COMMENT_CHARS = 65_536;
 
 /**
  * Fingerprints of findings this bot has already posted, across every push.
@@ -46,21 +57,39 @@ export async function collectPostedFingerprints(
   return fingerprints;
 }
 
-/** The bot's own summary comment, if it has posted one before. */
-export async function findSummaryComment(
-  gh: GitHubClient,
-  ref: RepoRef,
-  pull: number,
-): Promise<{ id: number; body: string } | null> {
+/** Summary comments on a pull request, newest first. Anyone can paste the marker. */
+async function summaryComments(gh: GitHubClient, ref: RepoRef, pull: number) {
   const comments = await gh.paginate(gh.issues.listComments, {
     ...ref,
     issue_number: pull,
     per_page: 100,
   });
-  for (const c of [...comments].reverse()) {
-    if ((c.body ?? "").includes(SUMMARY_MARKER)) return { id: c.id, body: c.body ?? "" };
-  }
-  return null;
+  return comments.filter((c) => (c.body ?? "").includes(SUMMARY_MARKER)).reverse();
+}
+
+/** The bot's own summary comment, if it has posted one before. */
+export async function findSummaryComment(
+  gh: GitHubClient,
+  ref: RepoRef,
+  pull: number,
+  owns?: Owns | null,
+  createIfNotOwned = false,
+): Promise<{ id: number; body: string } | null> {
+  const comments = await summaryComments(gh, ref, pull);
+  const own = owns ? comments.find(owns) : undefined;
+  const found = own ?? (owns && createIfNotOwned ? undefined : comments[0]);
+  return found ? { id: found.id, body: found.body ?? "" } : null;
+}
+
+/** What the last review by this identity left behind. Nobody else's word is taken. */
+export async function loadReviewState(
+  gh: GitHubClient,
+  ref: RepoRef,
+  pull: number,
+  owns: Owns,
+): Promise<ReviewState | null> {
+  const own = (await summaryComments(gh, ref, pull)).find(owns);
+  return own ? parseState(own.body ?? "") : null;
 }
 
 export function lastReviewedSha(summaryBody: string): string | null {
@@ -135,18 +164,20 @@ export async function postReview(opts: PostOptions): Promise<PostResult> {
 }
 
 async function upsertSummary(opts: PostOptions): Promise<void> {
-  const existing = await findSummaryComment(opts.gh, opts.ref, opts.pull);
+  const existing = await findSummaryComment(opts.gh, opts.ref, opts.pull, opts.owns, opts.createIfNotOwned);
+  const withState = opts.state ? `${opts.summary}\n${opts.state}` : opts.summary;
+  const body = withState.length > MAX_COMMENT_CHARS ? opts.summary : withState;
   if (existing) {
     await opts.gh.issues.updateComment({
       ...opts.ref,
       comment_id: existing.id,
-      body: opts.summary,
+      body,
     });
     return;
   }
   await opts.gh.issues.createComment({
     ...opts.ref,
     issue_number: opts.pull,
-    body: opts.summary,
+    body,
   });
 }

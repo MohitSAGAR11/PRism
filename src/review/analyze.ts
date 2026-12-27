@@ -28,6 +28,8 @@ export interface AnalyzeOptions {
   pr: PullRequestInfo;
   groups: FileGroup[];
   conventions: string;
+  /** Diffs of files not under review, see `renderBackground`. */
+  background?: string;
   filesByPath: Map<string, ParsedFile>;
   onProgress?: (message: string) => void;
 }
@@ -59,7 +61,7 @@ export async function analyze(opts: AnalyzeOptions): Promise<AnalyzeResult> {
         model: opts.cfg.model,
         fallbackModels: opts.cfg.fallbackModels,
         system,
-        user: buildReviewUserPrompt(opts.pr, group),
+        user: buildReviewUserPrompt(opts.pr, group, opts.background),
         schema: FindingsResponseSchema,
         schemaName: "review_findings",
         effort: opts.cfg.effort,

@@ -32,6 +32,7 @@ const FileConfigSchema = z
     focus: z.array(z.enum(CATEGORIES)).optional(),
     custom_rules: z.array(z.string()).optional(),
     max_files: z.number().int().positive().optional(),
+    incremental: z.boolean().optional(),
   })
   .strict();
 
@@ -49,6 +50,8 @@ export interface Config {
   focus: Category[];
   customRules: string[];
   maxFiles: number;
+  /** On a later push, review only the files that changed since the last review. */
+  incremental: boolean;
 }
 
 export const DEFAULT_CONFIG: Config = {
@@ -65,6 +68,7 @@ export const DEFAULT_CONFIG: Config = {
   focus: [],
   customRules: [],
   maxFiles: 60,
+  incremental: true,
 };
 
 export function parseFileConfig(raw: string): FileConfig {
@@ -101,5 +105,6 @@ export function resolveConfig(file: FileConfig, inputs: Partial<Config> = {}): C
     focus: inputs.focus ?? file.focus ?? DEFAULT_CONFIG.focus,
     customRules: inputs.customRules ?? file.custom_rules ?? DEFAULT_CONFIG.customRules,
     maxFiles: inputs.maxFiles ?? file.max_files ?? DEFAULT_CONFIG.maxFiles,
+    incremental: inputs.incremental ?? file.incremental ?? DEFAULT_CONFIG.incremental,
   };
 }

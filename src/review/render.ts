@@ -130,6 +130,15 @@ export interface SummaryOptions {
   dryRun?: boolean;
   /** Optional "Risk" section (quality score + recommendation), placed under the headline. */
   risk?: string;
+  /** Set when only some files were looked at again. */
+  carried?: Carried;
+}
+
+/** What an incremental review took from the one before. */
+export interface Carried {
+  paths: string[];
+  /** Open findings in those files. */
+  findings: ReviewedFinding[];
 }
 
 function detailsBlock(title: string, body: string): string {
@@ -156,24 +165,42 @@ function findingLine(f: ReviewedFinding): string {
   );
 }
 
-function headline(split: SplitResult, filesReviewed: number): string {
+function headline(split: SplitResult, filesReviewed: number, carried: number): string {
   const files = `${filesReviewed} reviewed file(s)`;
+  const open = split.duplicates.length + carried;
+  const still = `${open} finding(s) from an earlier push still apply.`;
   if (split.inline.length > 0 || split.summaryOnly.length > 0) {
-    return `Left ${split.inline.length} inline comment(s) across ${files}.`;
+    return `Left ${split.inline.length} inline comment(s) across ${files}.` + (open > 0 ? ` ${still}` : "");
   }
-  if (split.duplicates.length > 0) {
-    return `Nothing new in ${files}. ${split.duplicates.length} finding(s) from an earlier push still apply.`;
-  }
+  if (open > 0) return `Nothing new in ${files}. ${still}`;
   return `No blocking issues found in ${files}.`;
+}
+
+function scopeSections(carried: Carried, filesReviewed: number): string[] {
+  const paths = carried.paths.map((p) => "- `" + p + "`").join("\n");
+  const sections = [
+    `Re-reviewed ${filesReviewed} file(s) changed since the last review, and carried over ` +
+      `${carried.paths.length} unchanged file(s) without reviewing them again.`,
+    detailsBlock("Carried over (" + String(carried.paths.length) + ")", paths),
+  ];
+  if (carried.findings.length > 0) {
+    sections.push(
+      "### Still open in unchanged files\n\n" + rankFindings(carried.findings).map(findingLine).join("\n"),
+    );
+  }
+  return sections;
 }
 
 export function renderSummary(opts: SummaryOptions): string {
   const { split } = opts;
   const sections: string[] = [];
 
-  sections.push("## AI code review\n\n" + headline(split, opts.filesReviewed));
+  const carried = opts.carried?.paths.length ? opts.carried : null;
+  const open = carried?.findings.length ?? 0;
+  sections.push("## AI code review\n\n" + headline(split, opts.filesReviewed, open));
 
   if (opts.risk) sections.push(opts.risk);
+  if (carried) sections.push(...scopeSections(carried, opts.filesReviewed));
 
   if (split.summaryOnly.length > 0) {
     sections.push(

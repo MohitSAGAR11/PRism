@@ -125,7 +125,7 @@ export function buildReviewSystemPrompt(cfg: Config, conventions: string): strin
     .join("\n\n");
 }
 
-export function buildReviewUserPrompt(pr: PullRequestInfo, group: FileGroup): string {
+export function buildReviewUserPrompt(pr: PullRequestInfo, group: FileGroup, background = ""): string {
   const files = group.contexts.map(renderFileContext).join("\n\n");
   const description = pr.body.trim() ? pr.body.trim() : "(no description)";
   return [
@@ -138,6 +138,7 @@ export function buildReviewUserPrompt(pr: PullRequestInfo, group: FileGroup): st
     "<files>",
     files,
     "</files>",
+    ...(background ? ["", background] : []),
     "</pull_request>",
     "",
     "Review the changed lines in these files and return your findings.",
@@ -191,7 +192,7 @@ export function buildVerifySystemPrompt(conventions = ""): string {
   );
 }
 
-export function buildVerifyUserPrompt(finding: Finding, fileContext: string): string {
+export function buildVerifyUserPrompt(finding: Finding, fileContext: string, background = ""): string {
   return [
     "<finding>",
     "file: " + finding.file,
@@ -206,6 +207,7 @@ export function buildVerifyUserPrompt(finding: Finding, fileContext: string): st
     "<code>",
     fileContext,
     "</code>",
+    ...(background ? ["", background] : []),
     "",
     "Try to refute this finding.",
   ].join("\n");

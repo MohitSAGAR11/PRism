@@ -38,6 +38,7 @@ Local changes
 
 Review
   --post                 post to the pull request; without it nothing is written
+  --full                 with --post: review files already reviewed on an earlier push too
   --severity <level>     low | medium | high | critical (default medium)
   --max-inline <n>       cap on inline comments
   --quiet                no progress output
@@ -61,6 +62,7 @@ Environment (used before what init saved)
 
 const OPTIONS = {
   post: { type: "boolean", default: false },
+  full: { type: "boolean", default: false },
   quiet: { type: "boolean", default: false },
   staged: { type: "boolean", default: false },
   base: { type: "string" },
@@ -149,6 +151,7 @@ async function review(target: string | undefined, flags: Flags): Promise<void> {
     provider: resolved.provider,
     inputs: reviewInputs(flags, resolved),
     dryRun: !flags.post,
+    full: flags.full,
     ...(rules ? { teamRules: renderTeamRules(rules.rules) } : {}),
     ...(flags.quiet ? {} : { log: (m: string) => say(`  ${m}`) }),
   };

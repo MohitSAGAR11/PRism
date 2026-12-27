@@ -21,6 +21,8 @@ export interface VerifyOptions {
   contextsByPath: Map<string, FileContext>;
   /** Repository conventions + team rules, so convention findings are judged against them. */
   conventions?: string;
+  /** The same background the find pass saw, or it refutes what rests on it. */
+  background?: string;
   onProgress?: (message: string) => void;
   /** Called as each verdict lands, in completion order. Observational only. */
   onVerdict?: (finding: ReviewedFinding, refuted: boolean, reason: string) => void;
@@ -33,6 +35,8 @@ export interface VerifyResult {
   servedBy: Set<string>;
   /** One message per finding whose check could not run. */
   errors: string[];
+  /** Files holding a finding whose check could not run. */
+  unchecked: string[];
 }
 
 /**
@@ -54,6 +58,7 @@ export async function verify(opts: VerifyOptions): Promise<VerifyResult> {
   let usage = ZERO_USAGE;
 
   const errors: string[] = [];
+  const unchecked: string[] = [];
   const verdicts = await mapPool(opts.findings, VERIFY_CONCURRENCY, async (finding, i) => {
     opts.onProgress?.(`verifying ${i + 1}/${opts.findings.length}: ${finding.title}`);
     const ctx = opts.contextsByPath.get(finding.file);
@@ -65,7 +70,7 @@ export async function verify(opts: VerifyOptions): Promise<VerifyResult> {
         model: opts.cfg.verifyModel,
         fallbackModels: opts.cfg.fallbackModels,
         system,
-        user: buildVerifyUserPrompt(finding, code),
+        user: buildVerifyUserPrompt(finding, code, opts.background),
         schema: VerdictResponseSchema,
         schemaName: "verdict",
         effort: opts.cfg.effort,
@@ -89,6 +94,7 @@ export async function verify(opts: VerifyOptions): Promise<VerifyResult> {
     const finding = opts.findings[i]!;
 
     if (!result) {
+      unchecked.push(finding.file);
       survivors.push({
         ...finding,
         confidence: Math.min(finding.confidence, 0.5),
@@ -122,5 +128,5 @@ export async function verify(opts: VerifyOptions): Promise<VerifyResult> {
     });
   }
 
-  return { survivors, refuted, usage, servedBy, errors };
+  return { survivors, refuted, usage, servedBy, errors, unchecked };
 }

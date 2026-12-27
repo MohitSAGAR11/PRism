@@ -187,6 +187,7 @@ describe("arguments and output", () => {
       cfg: DEFAULT_CONFIG,
       survivors: [finding("Medium one", "medium"), finding("Critical one", "critical"), finding("Unsure", "high", 0.1)],
       refuted: [finding("No", "low")], failures: [], skipped: [{ path: ".env", reason: "may hold secrets" }],
+      carried: { paths: [], findings: [] },
       filesReviewed: 1, models: ["m"], usage: { promptTokens: 1, completionTokens: 1, cachedTokens: 0, cost: 0, costUnknown: true },
     } as unknown as RunResult;
     const text = formatReport(result, { color: false, width: 80 });

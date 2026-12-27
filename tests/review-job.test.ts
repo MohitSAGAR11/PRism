@@ -64,6 +64,8 @@ describe("reviewPullRequest", () => {
     expect(opts.provider).toEqual(ACCOUNT.provider);
     // The pull request's author must not be able to change the review settings.
     expect(opts.configFromBase).toBe(true);
+    expect(opts.appId).toBe(APP_ID);
+    expect(opts.full).toBeUndefined();
     expect(opts.teamRules).toContain("Never log tokens");
   });
 
@@ -114,6 +116,7 @@ describe("reviewPullRequest", () => {
       gh.comments.push(summary(APP_ID));
       await reviewPullRequest(all, { ...TASK, again: true }, new AbortController().signal);
       expect(runReview).toHaveBeenCalledTimes(1);
+      expect(runReview.mock.calls[0]![0].full).toBe(true);
     });
 
     it("ignores a look-alike comment someone else wrote", async () => {

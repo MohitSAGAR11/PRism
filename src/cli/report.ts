@@ -45,15 +45,16 @@ export interface ReportOptions {
 /** A review as text for the terminal, most severe finding first. */
 export function formatReport(result: RunResult, opts: ReportOptions): string {
   const paint = (code: keyof typeof COLOR, text: string) => (opts.color ? COLOR[code] + text + COLOR.reset : text);
-  const findings = rankFindings(result.survivors.filter((f) => meetsBar(f, result.cfg)));
+  const open = [...result.survivors.filter((f) => meetsBar(f, result.cfg)), ...result.carried.findings];
+  const findings = rankFindings(open);
 
   const blocks = findings.map((f: ReviewedFinding) => {
     const parts = [
       `${paint(f.severity, f.severity.toUpperCase())}  ${paint("bold", plain(f.title))}`,
       paint("dim", `${plain(f.file)}:${f.line}`),
       "",
-      wrap(f.body, "  ", opts.width),
-      "",
+      // A carried-over finding kept only its title and failure scenario.
+      ...(f.body ? [wrap(f.body, "  ", opts.width), ""] : []),
       wrap(`Fails when: ${f.failure_scenario}`, "  ", opts.width),
     ];
     if (f.suggested_patch) {
@@ -64,13 +65,16 @@ export function formatReport(result: RunResult, opts: ReportOptions): string {
 
   const files = `${result.filesReviewed} file${result.filesReviewed === 1 ? "" : "s"}`;
   const outcome =
-    result.filesReviewed === 0
+    result.filesReviewed === 0 && result.carried.paths.length === 0
       ? "No reviewable files in this change."
       : findings.length === 0
         ? `No issues found in ${files}.`
         : `${findings.length} issue${findings.length === 1 ? "" : "s"} in ${files}.`;
 
   const notes = [
+    ...(result.carried.paths.length > 0
+      ? [`${result.carried.paths.length} unchanged since the last review, not reviewed again (--full for all)`]
+      : []),
     ...(result.refuted.length > 0 ? [`${result.refuted.length} more raised, then refuted on a second look`] : []),
     ...result.failures.map((f) => `Not reviewed, the model call failed: ${f.paths.map(plain).join(", ")}`),
     ...result.skipped.map((s) => `Skipped ${plain(s.path)}: ${s.reason}`),

@@ -12,6 +12,7 @@
     "build:cli": "ncc build src/cli/bin.ts -o cli/dist --minify",
     "typecheck": "tsc --noEmit && tsc --noEmit -p web",
     "test": "vitest run",
+    "bench:incremental": "tsx scripts/bench-incremental.ts",
     "test:watch": "vitest",
     "eval": "tsx src/eval.ts",
     "review": "tsx src/cli/dev.ts review",

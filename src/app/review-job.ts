@@ -97,6 +97,8 @@ export async function reviewPullRequest(deps: ReviewJobDeps, task: ReviewTask, q
       },
       configFromBase: true,
       dryRun: false,
+      appId: deps.appId,
+      ...(task.again ? { full: true } : {}),
       teamRules,
       log: (message) => deps.log({ msg: "review.progress", repo: task.repository, pull: task.pull, detail: message }),
     });

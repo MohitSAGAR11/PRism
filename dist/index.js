@@ -80341,7 +80341,7 @@ function buildVerifySystemPrompt(conventions = "") {
         "does not actually break the rule.\n\n" +
         conventions);
 }
-function buildVerifyUserPrompt(finding, fileContext, background = "") {
+function buildVerifyUserPrompt(finding, fileContext) {
     return [
         "<finding>",
         "file: " + finding.file,
@@ -80356,10 +80356,385 @@ function buildVerifyUserPrompt(finding, fileContext, background = "") {
         "<code>",
         fileContext,
         "</code>",
-        ...(background ? ["", background] : []),
         "",
         "Try to refute this finding.",
     ].join("\n");
+}
+
+;// CONCATENATED MODULE: ./src/review/incremental.ts
+
+
+
+
+
+
+/**
+ * What one review leaves behind for the next, so a later push only pays for the
+ * files it changed. It travels in the summary comment as a hidden marker.
+ */
+/** Raise when the request templates or the finding schema change what a review would say. */
+const STATE_VERSION = 1;
+const STATE_PREFIX = "ai-review:state=";
+/** A comment holds 65,536 characters, and the state is not what it is for. */
+const MAX_STATE_CHARS = 30_000;
+const MAX_TEXT = 600;
+const StoredFindingSchema = objectType({
+    file: stringType(),
+    line: numberType().int(),
+    category: enumType(CATEGORIES),
+    severity: enumType(SEVERITIES),
+    confidence: numberType().min(0).max(1),
+    title: stringType(),
+    failure_scenario: stringType(),
+    fingerprint: stringType().regex(/^[0-9a-f]{16}$/),
+    defectKey: stringType().regex(/^[0-9a-f]{16}$/),
+});
+const StateSchema = objectType({
+    fingerprint: stringType(),
+    /** Path and content key of every file that has been reviewed as it stands. */
+    files: arrayType(tupleType([stringType(), stringType()])),
+    findings: arrayType(StoredFindingSchema),
+});
+const hash = (text) => (0,external_node_crypto_.createHash)("sha256").update(text).digest("hex").slice(0, 16);
+/** Everything besides the files that decides what a review says. */
+function reviewFingerprint(cfg, baseUrl, conventions) {
+    const settings = Object.entries(cfg).sort(([a], [b]) => a.localeCompare(b));
+    const prompts = [buildReviewSystemPrompt(cfg, conventions), buildVerifySystemPrompt(conventions)];
+    return hash(JSON.stringify([STATE_VERSION, baseUrl, settings, prompts]));
+}
+/**
+ * The blob, plus the diff: a pull request moved to another base keeps the blob
+ * but shows lines nobody has reviewed. Null when GitHub gave no blob.
+ */
+function contentKey(file) {
+    return file.sha ? `${file.sha}.${hash(renderHunksForPrompt(file))}` : null;
+}
+/** Split the files into those to review and those already reviewed as they stand. */
+function splitByState(files, state) {
+    const known = new Map(state?.files ?? []);
+    const changed = [];
+    const unchanged = [];
+    for (const file of files) {
+        const key = contentKey(file);
+        (key !== null && known.get(file.path) === key ? unchanged : changed).push(file);
+    }
+    return { changed, unchanged };
+}
+/** What can be taken from an earlier review, which is nothing unless it was made the same way. */
+function carryOver(files, previous, fingerprint) {
+    const usable = previous?.fingerprint === fingerprint ? previous : null;
+    const { changed, unchanged } = splitByState(files, usable);
+    const paths = new Set(unchanged.map((f) => f.path));
+    const findings = (usable?.findings ?? []).filter((f) => paths.has(f.file)).map(restoreFinding);
+    return { changed, unchanged, findings };
+}
+/** A stored finding as the rest of the pipeline knows one. */
+function restoreFinding(stored) {
+    return { ...stored, body: "", suggested_patch: null };
+}
+function storeFinding(f) {
+    return {
+        file: f.file,
+        line: f.line,
+        category: f.category,
+        severity: f.severity,
+        confidence: f.confidence,
+        title: f.title.slice(0, MAX_TEXT),
+        failure_scenario: f.failure_scenario.slice(0, MAX_TEXT),
+        fingerprint: f.fingerprint,
+        defectKey: f.defectKey,
+    };
+}
+function buildState(opts) {
+    const files = opts.files.flatMap((f) => {
+        const key = contentKey(f);
+        return key === null ? [] : [[f.path, key]];
+    });
+    const paths = new Set(files.map(([path]) => path));
+    return {
+        fingerprint: opts.fingerprint,
+        files,
+        findings: opts.findings.filter((f) => paths.has(f.file)).map(storeFinding),
+    };
+}
+const SIGNATURE_LABEL = "prism-review-state";
+/** Anything shorter is a placeholder for a local server, such as "ollama", and keeps no secret. */
+const MIN_KEY_CHARS = 16;
+/** Null when the key cannot sign: no record is then written or believed. */
+function sealFor(apiKey, repository, pull) {
+    return apiKey.length < MIN_KEY_CHARS ? null : { key: apiKey, repository: repository.toLowerCase(), pull };
+}
+function sign(data, seal) {
+    const message = JSON.stringify([SIGNATURE_LABEL, seal.repository, seal.pull, data]);
+    return (0,external_node_crypto_.createHmac)("sha256", seal.key).update(message).digest("hex");
+}
+/** The hidden marker, or "" when it would not fit: the next run then reviews everything. */
+function encodeState(state, seal) {
+    const data = Buffer.from(JSON.stringify(state)).toString("base64url");
+    return data.length > MAX_STATE_CHARS ? "" : `<!-- ${STATE_PREFIX}${data}.${sign(data, seal)} -->`;
+}
+/**
+ * Only a signed marker that ends the comment counts. Everything above it can
+ * quote the pull request, and so its author.
+ */
+function parseState(body, seal) {
+    const marker = new RegExp(`<!-- ${STATE_PREFIX}([A-Za-z0-9_-]+)\\.([0-9a-f]{64}) -->\\s*$`).exec(body);
+    const [, data, signature] = marker ?? [];
+    if (!data || !signature || data.length > MAX_STATE_CHARS)
+        return null;
+    if (!(0,external_node_crypto_.timingSafeEqual)(Buffer.from(signature), Buffer.from(sign(data, seal))))
+        return null;
+    try {
+        return StateSchema.parse(JSON.parse(Buffer.from(data, "base64url").toString("utf8")));
+    }
+    catch {
+        return null;
+    }
+}
+const BACKGROUND_SHARE = 0.2;
+const MAX_BACKGROUND_TOKENS = 8_000;
+const incremental_directoryOf = (path) => path.slice(0, path.lastIndexOf("/") + 1);
+/** As many whole diffs as fit the share of the budget that background may take. */
+function packDiffs(files, budget) {
+    let left = Math.min(MAX_BACKGROUND_TOKENS, Math.floor(budget * BACKGROUND_SHARE));
+    const shown = [];
+    const omitted = [];
+    for (const file of files) {
+        const block = `<diff path="${file.path}">\n${renderHunksForPrompt(file)}\n</diff>`;
+        const tokens = estimateTokens(block);
+        if (tokens > left)
+            omitted.push(file.path);
+        else {
+            shown.push(block);
+            left -= tokens;
+        }
+    }
+    return { shown, omitted };
+}
+/**
+ * The diffs of the files not being reviewed again, so that a change which breaks
+ * one of them can still be seen. Neighbours of the changed files come first.
+ */
+function renderBackground(unchanged, changed, budget) {
+    if (unchanged.length === 0 || changed.length === 0)
+        return "";
+    const near = new Set(changed.map((f) => incremental_directoryOf(f.path)));
+    const ordered = [...unchanged].sort((a, b) => Number(near.has(incremental_directoryOf(b.path))) - Number(near.has(incremental_directoryOf(a.path))));
+    const { shown, omitted } = packDiffs(ordered, budget);
+    return [
+        "<already_reviewed>",
+        "Other files in this pull request, reviewed earlier and unchanged since. They are",
+        "background only. Do not report on them; if a change under review breaks one of",
+        "them, report it on the changed line that does, and name that file by its path",
+        "in the finding's body.",
+        ...shown,
+        ...(omitted.length > 0 ? ["Diffs left out for size: " + omitted.join(", ")] : []),
+        "</already_reviewed>",
+    ].join("\n");
+}
+const fileName = (path) => path.slice(path.lastIndexOf("/") + 1);
+/** Whether `text` holds `name` as a whole, and not as part of a longer path or word. */
+function mentions(text, name, before) {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?<![${before}])${escaped}(?![\\w-]|\\.\\w)`).test(text);
+}
+/**
+ * The diffs of the unchanged files a finding names, for the verifier to check
+ * its claim against. A file name counts when only one of them has it. Most
+ * findings name none, so most verify calls carry nothing extra.
+ */
+function renderNamed(unchanged, finding, budget) {
+    const text = [finding.title, finding.body, finding.failure_scenario].join("\n");
+    const names = unchanged.map((f) => fileName(f.path));
+    const named = unchanged.filter((file) => {
+        const name = fileName(file.path);
+        const unique = names.indexOf(name) === names.lastIndexOf(name);
+        return mentions(text, file.path, "\\w-") || (unique && mentions(text, name, "\\w./-"));
+    });
+    const { shown } = packDiffs(named, budget);
+    if (shown.length === 0)
+        return "";
+    return ["Diffs of other files in this pull request that the finding names:", ...shown].join("\n");
+}
+/**
+ * Whether a GitHub Action run was asked to look at everything again. Only the
+ * ordinary pull request events are incremental: a re-run, a reopen, or any other
+ * trigger is somebody asking.
+ */
+function wantsFullReview(eventName, action, runAttempt) {
+    const ordinary = eventName === "pull_request" || eventName === "pull_request_target";
+    return !ordinary || action === "reopened" || runAttempt > 1;
+}
+
+;// CONCATENATED MODULE: ./src/context/conventions.ts
+
+/**
+ * Files that tell the reviewer what this repo already expects of itself.
+ * Feeding them in is what stops the bot from suggesting things the team has
+ * already decided against.
+ */
+const CONVENTION_PATHS = [
+    "CLAUDE.md",
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    ".github/CONTRIBUTING.md",
+    ".editorconfig",
+];
+const PER_FILE_TOKEN_CAP = 2_000;
+const TOTAL_TOKEN_CAP = 6_000;
+function truncateToTokens(text, cap) {
+    const total = estimateTokens(text);
+    if (total <= cap)
+        return text;
+    // The estimate is close enough for a cap; slice by the implied char budget.
+    const cut = Math.max(200, Math.floor(text.length * (cap / total)) - 100);
+    return text.slice(0, cut) + "\n...(truncated)";
+}
+function conventions_directoryOf(path) {
+    const idx = path.lastIndexOf("/");
+    return idx === -1 ? "" : path.slice(0, idx);
+}
+/**
+ * List the directories the convention paths live in, so only files that exist
+ * get fetched. Probing each path blind also works, but every miss is a logged
+ * 404 and a wasted round trip -- and most repos have none of these files.
+ */
+async function existingPaths(source) {
+    const directories = [...new Set(CONVENTION_PATHS.map(conventions_directoryOf))];
+    return (await Promise.all(directories.map((dir) => source.listDirectory(dir)))).flat();
+}
+/**
+ * Read the repo's own conventions at the head revision.
+ *
+ * This becomes part of the cached prompt prefix, so it must stay byte-stable
+ * across a run: iterate CONVENTION_PATHS in a fixed order and never interleave
+ * anything request-specific.
+ */
+async function collectConventions(source) {
+    const present = await existingPaths(source);
+    const byLowerCase = new Map();
+    for (const p of present)
+        byLowerCase.set(p.toLowerCase(), p);
+    const sections = [];
+    let spent = 0;
+    for (const path of CONVENTION_PATHS) {
+        if (spent >= TOTAL_TOKEN_CAP)
+            break;
+        // Match case-insensitively so "Contributing.md" is still picked up.
+        const actual = byLowerCase.get(path.toLowerCase());
+        if (!actual)
+            continue;
+        const content = await source.readFile(actual);
+        if (!content?.trim())
+            continue;
+        const budget = Math.min(PER_FILE_TOKEN_CAP, TOTAL_TOKEN_CAP - spent);
+        const body = truncateToTokens(content, budget);
+        spent += estimateTokens(body);
+        sections.push("### " + actual + "\n" + body);
+    }
+    return sections.join("\n\n");
+}
+
+;// CONCATENATED MODULE: ./src/context/filters.ts
+/**
+ * Paths never worth spending tokens on: machine-generated, vendored, or
+ * minified. A lockfile diff produces nothing but noise.
+ */
+const ALWAYS_SKIP = [
+    "**/node_modules/**",
+    "**/vendor/**",
+    "**/dist/**",
+    "**/build/**",
+    "**/out/**",
+    "**/.next/**",
+    "**/__snapshots__/**",
+    "**/*.snap",
+    "**/*.min.js",
+    "**/*.min.css",
+    "**/*.map",
+    "**/*.lock",
+    "**/package-lock.json",
+    "**/pnpm-lock.yaml",
+    "**/yarn.lock",
+    "**/go.sum",
+    "**/*.pb.go",
+    "**/*_pb2.py",
+    "**/*.generated.*",
+];
+const BINARY_EXTENSIONS = new Set([
+    "png", "jpg", "jpeg", "gif", "webp", "ico", "bmp", "pdf", "zip", "gz",
+    "tar", "bz2", "7z", "rar", "exe", "dll", "so", "dylib", "class", "jar",
+    "woff", "woff2", "ttf", "eot", "otf", "mp3", "mp4", "mov", "avi", "wav",
+    "sqlite", "db", "bin", "wasm", "pyc", "pdb", "psd",
+]);
+const REGEX_SPECIAL = new Set([".", "+", "^", "$", "{", "}", "(", ")", "|", "[", "]"]);
+const BACKSLASH = String.fromCharCode(92);
+/** Translate a gitignore-flavoured glob into an anchored regex. */
+function globToRegExp(glob) {
+    let out = "";
+    for (let i = 0; i < glob.length; i += 1) {
+        const c = glob[i];
+        if (c === "*") {
+            if (glob[i + 1] === "*") {
+                if (glob[i + 2] === "/") {
+                    // Leading **/ matches zero or more whole path segments.
+                    out += "(?:.*/)?";
+                    i += 2;
+                }
+                else {
+                    out += ".*";
+                    i += 1;
+                }
+            }
+            else {
+                out += "[^/]*";
+            }
+        }
+        else if (c === "?") {
+            out += "[^/]";
+        }
+        else if (c === BACKSLASH || REGEX_SPECIAL.has(c)) {
+            out += BACKSLASH + c;
+        }
+        else {
+            out += c;
+        }
+    }
+    return new RegExp("^" + out + "$");
+}
+function matchesAny(path, globs) {
+    return globs.some((g) => globToRegExp(g).test(path));
+}
+function extensionOf(path) {
+    const base = path.slice(path.lastIndexOf("/") + 1);
+    const dot = base.lastIndexOf(".");
+    return dot <= 0 ? "" : base.slice(dot + 1).toLowerCase();
+}
+function shouldSkip(file, pathsIgnore) {
+    if (file.status === "removed")
+        return { skip: true, reason: "file deleted" };
+    if (file.hunks.length === 0)
+        return { skip: true, reason: "no textual diff" };
+    if (BINARY_EXTENSIONS.has(extensionOf(file.path)))
+        return { skip: true, reason: "binary" };
+    if (matchesAny(file.path, ALWAYS_SKIP))
+        return { skip: true, reason: "generated or vendored" };
+    if (pathsIgnore.length > 0 && matchesAny(file.path, pathsIgnore)) {
+        return { skip: true, reason: "matched paths_ignore" };
+    }
+    return { skip: false };
+}
+function partitionFiles(files, pathsIgnore) {
+    const review = [];
+    const skipped = [];
+    for (const f of files) {
+        const decision = shouldSkip(f, pathsIgnore);
+        if (decision.skip)
+            skipped.push({ path: f.path, reason: decision.reason ?? "skipped" });
+        else
+            review.push(f);
+    }
+    return { review, skipped };
 }
 
 ;// CONCATENATED MODULE: ./src/review/schema.ts
@@ -80648,345 +81023,6 @@ function renderSummary(opts) {
     return sections.join("\n\n");
 }
 
-;// CONCATENATED MODULE: ./src/review/incremental.ts
-
-
-
-
-
-
-
-/**
- * What one review leaves behind for the next, so a later push only pays for the
- * files it changed. It travels in the summary comment as a hidden marker.
- */
-/** Raise when the request templates or the finding schema change what a review would say. */
-const STATE_VERSION = 1;
-const STATE_PREFIX = "ai-review:state=";
-/** A comment holds 65,536 characters, and the state is not what it is for. */
-const MAX_STATE_CHARS = 30_000;
-const MAX_TEXT = 600;
-const StoredFindingSchema = objectType({
-    file: stringType(),
-    line: numberType().int(),
-    category: enumType(CATEGORIES),
-    severity: enumType(SEVERITIES),
-    confidence: numberType().min(0).max(1),
-    title: stringType(),
-    failure_scenario: stringType(),
-    fingerprint: stringType().regex(/^[0-9a-f]{16}$/),
-    defectKey: stringType().regex(/^[0-9a-f]{16}$/),
-});
-const StateSchema = objectType({
-    fingerprint: stringType(),
-    /** Path and content key of every file that has been reviewed as it stands. */
-    files: arrayType(tupleType([stringType(), stringType()])),
-    findings: arrayType(StoredFindingSchema),
-});
-const hash = (text) => (0,external_node_crypto_.createHash)("sha256").update(text).digest("hex").slice(0, 16);
-/** Everything besides the files that decides what a review says. */
-function reviewFingerprint(cfg, baseUrl, conventions) {
-    const settings = Object.entries(cfg).sort(([a], [b]) => a.localeCompare(b));
-    const prompts = [buildReviewSystemPrompt(cfg, conventions), buildVerifySystemPrompt(conventions)];
-    return hash(JSON.stringify([STATE_VERSION, baseUrl, settings, prompts]));
-}
-/**
- * The blob, plus the diff: a pull request moved to another base keeps the blob
- * but shows lines nobody has reviewed. Null when GitHub gave no blob.
- */
-function contentKey(file) {
-    return file.sha ? `${file.sha}.${hash(renderHunksForPrompt(file))}` : null;
-}
-/** Split the files into those to review and those already reviewed as they stand. */
-function splitByState(files, state) {
-    const known = new Map(state?.files ?? []);
-    const changed = [];
-    const unchanged = [];
-    for (const file of files) {
-        const key = contentKey(file);
-        (key !== null && known.get(file.path) === key ? unchanged : changed).push(file);
-    }
-    return { changed, unchanged };
-}
-/** What can be taken from an earlier review, which is nothing unless it was made the same way. */
-function carryOver(files, previous, opts) {
-    const usable = !opts.full && previous?.fingerprint === opts.fingerprint ? previous : null;
-    const { changed, unchanged } = splitByState(files, usable);
-    const paths = new Set(unchanged.map((f) => f.path));
-    const findings = (usable?.findings ?? []).filter((f) => paths.has(f.file)).map(restoreFinding);
-    return { changed, unchanged, findings };
-}
-/** A stored finding as the rest of the pipeline knows one. */
-function restoreFinding(stored) {
-    return { ...stored, body: "", suggested_patch: null };
-}
-function storeFinding(f) {
-    return {
-        file: f.file,
-        line: f.line,
-        category: f.category,
-        severity: f.severity,
-        confidence: f.confidence,
-        title: f.title.slice(0, MAX_TEXT),
-        failure_scenario: f.failure_scenario.slice(0, MAX_TEXT),
-        fingerprint: f.fingerprint,
-        defectKey: f.defectKey,
-    };
-}
-/** A repeat that is not verified again keeps the verdict it was posted with. */
-function withPriorVerdict(finding, state) {
-    const keys = reportedKeys(finding);
-    const prior = state?.findings.find((p) => keys.includes(p.defectKey) || keys.includes(p.fingerprint));
-    return prior ? { ...finding, severity: prior.severity, confidence: prior.confidence } : finding;
-}
-function buildState(opts) {
-    const files = opts.files.flatMap((f) => {
-        const key = contentKey(f);
-        return key === null ? [] : [[f.path, key]];
-    });
-    const paths = new Set(files.map(([path]) => path));
-    return {
-        fingerprint: opts.fingerprint,
-        files,
-        findings: opts.findings.filter((f) => paths.has(f.file)).map(storeFinding),
-    };
-}
-/** The hidden marker, or "" when it would not fit: the next run then reviews everything. */
-function encodeState(state) {
-    const data = Buffer.from(JSON.stringify(state)).toString("base64url");
-    return data.length > MAX_STATE_CHARS ? "" : `<!-- ${STATE_PREFIX}${data} -->`;
-}
-/**
- * Only a marker that ends the comment counts. Everything above it can quote the
- * pull request, and so its author.
- */
-function parseState(body) {
-    const data = new RegExp(`<!-- ${STATE_PREFIX}([A-Za-z0-9_-]+) -->\\s*$`).exec(body)?.[1];
-    if (!data || data.length > MAX_STATE_CHARS)
-        return null;
-    try {
-        return StateSchema.parse(JSON.parse(Buffer.from(data, "base64url").toString("utf8")));
-    }
-    catch {
-        return null;
-    }
-}
-const BACKGROUND_SHARE = 0.2;
-const MAX_BACKGROUND_TOKENS = 8_000;
-const incremental_directoryOf = (path) => path.slice(0, path.lastIndexOf("/") + 1);
-/**
- * The diffs of the files not being reviewed again, so that a change which breaks
- * one of them can still be seen. Neighbours of the changed files come first.
- */
-function renderBackground(unchanged, changed, budget) {
-    if (unchanged.length === 0 || changed.length === 0)
-        return "";
-    const near = new Set(changed.map((f) => incremental_directoryOf(f.path)));
-    const ordered = [...unchanged].sort((a, b) => Number(near.has(incremental_directoryOf(b.path))) - Number(near.has(incremental_directoryOf(a.path))));
-    let left = Math.min(MAX_BACKGROUND_TOKENS, Math.floor(budget * BACKGROUND_SHARE));
-    const shown = [];
-    const omitted = [];
-    for (const file of ordered) {
-        const block = `<diff path="${file.path}">\n${renderHunksForPrompt(file)}\n</diff>`;
-        const tokens = estimateTokens(block);
-        if (tokens > left)
-            omitted.push(file.path);
-        else {
-            shown.push(block);
-            left -= tokens;
-        }
-    }
-    return [
-        "<already_reviewed>",
-        "Other files in this pull request, reviewed earlier and unchanged since. They are",
-        "background only. Do not report on them; if a change under review breaks one of",
-        "them, report it on the changed line that does.",
-        ...shown,
-        ...(omitted.length > 0 ? ["Diffs left out for size: " + omitted.join(", ")] : []),
-        "</already_reviewed>",
-    ].join("\n");
-}
-/**
- * Whether a GitHub Action run was asked to look at everything again. Only the
- * ordinary pull request events are incremental: a re-run, a reopen, or any other
- * trigger is somebody asking.
- */
-function wantsFullReview(eventName, action, runAttempt) {
-    const ordinary = eventName === "pull_request" || eventName === "pull_request_target";
-    return !ordinary || action === "reopened" || runAttempt > 1;
-}
-
-;// CONCATENATED MODULE: ./src/context/conventions.ts
-
-/**
- * Files that tell the reviewer what this repo already expects of itself.
- * Feeding them in is what stops the bot from suggesting things the team has
- * already decided against.
- */
-const CONVENTION_PATHS = [
-    "CLAUDE.md",
-    "AGENTS.md",
-    "CONTRIBUTING.md",
-    ".github/CONTRIBUTING.md",
-    ".editorconfig",
-];
-const PER_FILE_TOKEN_CAP = 2_000;
-const TOTAL_TOKEN_CAP = 6_000;
-function truncateToTokens(text, cap) {
-    const total = estimateTokens(text);
-    if (total <= cap)
-        return text;
-    // The estimate is close enough for a cap; slice by the implied char budget.
-    const cut = Math.max(200, Math.floor(text.length * (cap / total)) - 100);
-    return text.slice(0, cut) + "\n...(truncated)";
-}
-function conventions_directoryOf(path) {
-    const idx = path.lastIndexOf("/");
-    return idx === -1 ? "" : path.slice(0, idx);
-}
-/**
- * List the directories the convention paths live in, so only files that exist
- * get fetched. Probing each path blind also works, but every miss is a logged
- * 404 and a wasted round trip -- and most repos have none of these files.
- */
-async function existingPaths(source) {
-    const directories = [...new Set(CONVENTION_PATHS.map(conventions_directoryOf))];
-    return (await Promise.all(directories.map((dir) => source.listDirectory(dir)))).flat();
-}
-/**
- * Read the repo's own conventions at the head revision.
- *
- * This becomes part of the cached prompt prefix, so it must stay byte-stable
- * across a run: iterate CONVENTION_PATHS in a fixed order and never interleave
- * anything request-specific.
- */
-async function collectConventions(source) {
-    const present = await existingPaths(source);
-    const byLowerCase = new Map();
-    for (const p of present)
-        byLowerCase.set(p.toLowerCase(), p);
-    const sections = [];
-    let spent = 0;
-    for (const path of CONVENTION_PATHS) {
-        if (spent >= TOTAL_TOKEN_CAP)
-            break;
-        // Match case-insensitively so "Contributing.md" is still picked up.
-        const actual = byLowerCase.get(path.toLowerCase());
-        if (!actual)
-            continue;
-        const content = await source.readFile(actual);
-        if (!content?.trim())
-            continue;
-        const budget = Math.min(PER_FILE_TOKEN_CAP, TOTAL_TOKEN_CAP - spent);
-        const body = truncateToTokens(content, budget);
-        spent += estimateTokens(body);
-        sections.push("### " + actual + "\n" + body);
-    }
-    return sections.join("\n\n");
-}
-
-;// CONCATENATED MODULE: ./src/context/filters.ts
-/**
- * Paths never worth spending tokens on: machine-generated, vendored, or
- * minified. A lockfile diff produces nothing but noise.
- */
-const ALWAYS_SKIP = [
-    "**/node_modules/**",
-    "**/vendor/**",
-    "**/dist/**",
-    "**/build/**",
-    "**/out/**",
-    "**/.next/**",
-    "**/__snapshots__/**",
-    "**/*.snap",
-    "**/*.min.js",
-    "**/*.min.css",
-    "**/*.map",
-    "**/*.lock",
-    "**/package-lock.json",
-    "**/pnpm-lock.yaml",
-    "**/yarn.lock",
-    "**/go.sum",
-    "**/*.pb.go",
-    "**/*_pb2.py",
-    "**/*.generated.*",
-];
-const BINARY_EXTENSIONS = new Set([
-    "png", "jpg", "jpeg", "gif", "webp", "ico", "bmp", "pdf", "zip", "gz",
-    "tar", "bz2", "7z", "rar", "exe", "dll", "so", "dylib", "class", "jar",
-    "woff", "woff2", "ttf", "eot", "otf", "mp3", "mp4", "mov", "avi", "wav",
-    "sqlite", "db", "bin", "wasm", "pyc", "pdb", "psd",
-]);
-const REGEX_SPECIAL = new Set([".", "+", "^", "$", "{", "}", "(", ")", "|", "[", "]"]);
-const BACKSLASH = String.fromCharCode(92);
-/** Translate a gitignore-flavoured glob into an anchored regex. */
-function globToRegExp(glob) {
-    let out = "";
-    for (let i = 0; i < glob.length; i += 1) {
-        const c = glob[i];
-        if (c === "*") {
-            if (glob[i + 1] === "*") {
-                if (glob[i + 2] === "/") {
-                    // Leading **/ matches zero or more whole path segments.
-                    out += "(?:.*/)?";
-                    i += 2;
-                }
-                else {
-                    out += ".*";
-                    i += 1;
-                }
-            }
-            else {
-                out += "[^/]*";
-            }
-        }
-        else if (c === "?") {
-            out += "[^/]";
-        }
-        else if (c === BACKSLASH || REGEX_SPECIAL.has(c)) {
-            out += BACKSLASH + c;
-        }
-        else {
-            out += c;
-        }
-    }
-    return new RegExp("^" + out + "$");
-}
-function matchesAny(path, globs) {
-    return globs.some((g) => globToRegExp(g).test(path));
-}
-function extensionOf(path) {
-    const base = path.slice(path.lastIndexOf("/") + 1);
-    const dot = base.lastIndexOf(".");
-    return dot <= 0 ? "" : base.slice(dot + 1).toLowerCase();
-}
-function shouldSkip(file, pathsIgnore) {
-    if (file.status === "removed")
-        return { skip: true, reason: "file deleted" };
-    if (file.hunks.length === 0)
-        return { skip: true, reason: "no textual diff" };
-    if (BINARY_EXTENSIONS.has(extensionOf(file.path)))
-        return { skip: true, reason: "binary" };
-    if (matchesAny(file.path, ALWAYS_SKIP))
-        return { skip: true, reason: "generated or vendored" };
-    if (pathsIgnore.length > 0 && matchesAny(file.path, pathsIgnore)) {
-        return { skip: true, reason: "matched paths_ignore" };
-    }
-    return { skip: false };
-}
-function partitionFiles(files, pathsIgnore) {
-    const review = [];
-    const skipped = [];
-    for (const f of files) {
-        const decision = shouldSkip(f, pathsIgnore);
-        if (decision.skip)
-            skipped.push({ path: f.path, reason: decision.reason ?? "skipped" });
-        else
-            review.push(f);
-    }
-    return { review, skipped };
-}
-
 ;// CONCATENATED MODULE: ./src/github/comments.ts
 
 
@@ -81039,9 +81075,9 @@ async function findSummaryComment(gh, ref, pull, owns, createIfNotOwned = false)
     return found ? { id: found.id, body: found.body ?? "" } : null;
 }
 /** What the last review by this identity left behind. Nobody else's word is taken. */
-async function loadReviewState(gh, ref, pull, owns) {
+async function loadReviewState(gh, ref, pull, owns, seal) {
     const own = (await summaryComments(gh, ref, pull)).find(owns);
-    return own ? parseState(own.body ?? "") : null;
+    return own ? parseState(own.body ?? "", seal) : null;
 }
 function lastReviewedSha(summaryBody) {
     const m = new RegExp(SHA_PREFIX + "([0-9a-f]{7,40})").exec(summaryBody);
@@ -83259,7 +83295,8 @@ async function verify(opts) {
     const verdicts = await mapPool(opts.findings, VERIFY_CONCURRENCY, async (finding, i) => {
         opts.onProgress?.(`verifying ${i + 1}/${opts.findings.length}: ${finding.title}`);
         const ctx = opts.contextsByPath.get(finding.file);
-        const code = ctx ? renderFileContext(ctx) : "(file context unavailable)";
+        const own = ctx ? renderFileContext(ctx) : "(file context unavailable)";
+        const code = [own, opts.related?.(finding)].filter(Boolean).join("\n\n");
         try {
             const result = await completeStructured({
                 client: opts.client,
@@ -83267,7 +83304,7 @@ async function verify(opts) {
                 model: opts.cfg.verifyModel,
                 fallbackModels: opts.cfg.fallbackModels,
                 system,
-                user: buildVerifyUserPrompt(finding, code, opts.background),
+                user: buildVerifyUserPrompt(finding, code),
                 schema: VerdictResponseSchema,
                 schemaName: "verdict",
                 effort: opts.cfg.effort,
@@ -83369,18 +83406,22 @@ async function run(opts) {
     const source = await pullRequestSource(gh, ref, pull, { configFromBase: opts.configFromBase });
     let owner;
     const identity = () => (owner ??= commentOwner(gh, opts.appId));
+    const seal = sealFor(opts.provider.apiKey, `${ref.owner}/${ref.repo}`, pull);
     const result = await reviewSource(source, opts, () => collectPostedFingerprints(gh, ref, pull), async () => {
-        const owns = await identity();
-        return owns ? loadReviewState(gh, ref, pull, owns) : null;
+        const owns = seal ? await identity() : null;
+        return seal && owns ? loadReviewState(gh, ref, pull, owns, seal) : null;
     });
     if (opts.dryRun || (result.files.length === 0 && result.carried.paths.length === 0))
         return result;
+    if (result.cfg.incremental && !seal) {
+        opts.log?.("no API key that can sign the review record: every push reviews every file");
+    }
     const outcome = await postReview({
         gh, ref, pull,
         headSha: result.pr.headSha,
         inline: result.split.inline,
         summary: result.summary,
-        state: result.state,
+        state: result.state && seal ? encodeState(result.state, seal) : "",
         owns: result.cfg.incremental ? await identity() : null,
         createIfNotOwned: opts.appId !== undefined,
     });
@@ -83418,8 +83459,8 @@ async function reviewSource(source, opts, postedBefore = async () => new Set(), 
     // A dry run writes no state and reads none: it is how models are compared.
     const incremental = cfg.incremental && !opts.dryRun;
     const stateKey = reviewFingerprint(cfg, opts.provider.baseUrl, conventions);
-    const previous = incremental && reviewable.length > 0 ? await reviewedBefore() : null;
-    const { changed, unchanged, findings } = carryOver(reviewable, previous, { fingerprint: stateKey, full: opts.full });
+    const previous = incremental && !opts.full && reviewable.length > 0 ? await reviewedBefore() : null;
+    const { changed, unchanged, findings } = carryOver(reviewable, previous, stateKey);
     const carried = { paths: unchanged.map((f) => f.path), findings };
     if (incremental)
         log(`${unchanged.length} file(s) unchanged since the last review`);
@@ -83451,7 +83492,7 @@ async function reviewSource(source, opts, postedBefore = async () => new Set(), 
         return {
             pr, cfg, split, refuted: [], summary,
             usage: ZERO_USAGE, models: [], filesReviewed: 0, skipped, posted: false,
-            candidates: [], survivors: [], failures: [], files: [], carried, state: "",
+            candidates: [], survivors: [], failures: [], files: [], carried, state: null,
         };
     }
     const contexts = await buildFileContexts(source, files);
@@ -83484,35 +83525,27 @@ async function reviewSource(source, opts, postedBefore = async () => new Set(), 
     }
     log(`${found.findings.length} candidate finding(s)`);
     emit({ type: "candidates", findings: found.findings });
-    // Repeats are dropped from the comments whatever a second check would say,
-    // so they are not paid for twice.
-    const alreadyPosted = await postedBefore();
-    const posted = (f) => reportedKeys(f).some((key) => alreadyPosted.has(key));
-    const repeats = found.findings.filter(posted).map((f) => withPriorVerdict(f, previous));
-    const unposted = found.findings.filter((f) => !posted(f));
-    if (repeats.length > 0)
-        log(`${repeats.length} already reported, not verified again`);
     const checked = await verify({
         client: opts.client,
         provider: opts.provider,
         cfg,
-        findings: unposted,
+        findings: found.findings,
         contextsByPath,
         conventions,
-        background,
+        related: (finding) => renderNamed(unchanged, finding, budget),
         onProgress: log,
         onVerdict: (finding, refuted, reason) => emit({ type: "verdict", finding, refuted, reason }),
     });
-    if (checked.errors.length > 0 && checked.errors.length === unposted.length) {
+    if (checked.errors.length > 0 && checked.errors.length === found.findings.length) {
         // Unchecked findings stay below the reporting bar, so this too would read
         // as a clean review. A wrong verify model is the usual cause.
         throw new ModelUnavailableError(`verify model ${cfg.verifyModel}: ${checked.errors[0]}`);
     }
     log(`${checked.survivors.length} survived verification, ${checked.refuted.length} refuted`);
     emit({ type: "verified", survived: checked.survivors.length, refuted: checked.refuted.length });
-    const survivors = [...checked.survivors, ...repeats];
+    const alreadyPosted = await postedBefore();
     const split = splitFindings({
-        findings: survivors,
+        findings: checked.survivors,
         filesByPath,
         cfg,
         alreadyPosted,
@@ -83523,16 +83556,16 @@ async function reviewSource(source, opts, postedBefore = async () => new Set(), 
     // reported now, or a summary-only finding reappears on the next push.
     const knownFingerprints = [
         ...alreadyPosted,
-        ...survivors.filter((f) => !split.belowBar.includes(f)).flatMap(reportedKeys),
+        ...checked.survivors.filter((f) => !split.belowBar.includes(f)).flatMap(reportedKeys),
         ...carried.findings.flatMap(reportedKeys),
     ];
     // The score describes the code as it stands, carried-over files included.
-    const open = [...survivors.filter((f) => meetsBar(f, cfg)), ...carried.findings];
+    const open = [...checked.survivors.filter((f) => meetsBar(f, cfg)), ...carried.findings];
     const missed = [...found.failures.flatMap((f) => f.paths), ...checked.unchecked];
     const done = fullyReviewed(files, contextsByPath, missed);
     const state = incremental
-        ? encodeState(buildState({ fingerprint: stateKey, files: [...unchanged, ...done], findings: open }))
-        : "";
+        ? buildState({ fingerprint: stateKey, files: [...unchanged, ...done], findings: open })
+        : null;
     const summary = renderSummary({
         split,
         refuted: checked.refuted,
@@ -83554,7 +83587,7 @@ async function reviewSource(source, opts, postedBefore = async () => new Set(), 
         filesReviewed: files.length,
         skipped, posted: false,
         candidates: found.findings,
-        survivors,
+        survivors: checked.survivors,
         failures: found.failures,
         files,
         carried,

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type OpenAI from "openai";
 import type { GitHubClient } from "../../src/github/client.js";
 import type { ModelProvider } from "../../src/llm/provider.js";
@@ -22,7 +23,8 @@ export interface FakeFile {
 export interface FakeComment {
   id: number;
   body: string;
-  user: { login: string };
+  user: { login: string; type?: string };
+  author_association?: string;
   performed_via_github_app?: { id: number };
 }
 
@@ -30,20 +32,28 @@ export interface FakePull {
   headSha: string;
   files: FakeFile[];
   comments: FakeComment[];
-  inline: Array<{ body: string }>;
+  inline: Array<Pick<FakeComment, "body" | "user" | "author_association">>;
+  /** What GitHub says the author of the pull request is to the repository. */
+  association?: string;
   /** Null when the token cannot say who it is. */
   viewer: string | null;
 }
 
 export function file(path: string, version = 1, lines = 5, added = 3): FakeFile {
   const body = Array.from({ length: lines }, (_, i) => `export const ${name(path)}_${i} = ${version};`);
-  return { path, content: body.join("\n"), sha: `${name(path)}-v${version}`, added };
+  return withContent(path, body.join("\n"), added);
+}
+
+/** The blob SHA is git's own, as GitHub reports it. */
+export function withContent(path: string, content: string, added = 3): FakeFile {
+  const sha = createHash("sha1").update(`blob ${Buffer.byteLength(content)}\0${content}`).digest("hex");
+  return { path, content, sha, added };
 }
 
 const name = (path: string): string => path.replace(/\W/g, "_");
 
 export function fakePull(files: FakeFile[]): FakePull {
-  return { headSha: "head000001", files, comments: [], inline: [], viewer: BOT };
+  return { headSha: "head000001", files, comments: [], inline: [], viewer: BOT, association: "MEMBER" };
 }
 
 export function push(state: FakePull, ...changed: FakeFile[]): void {
@@ -57,6 +67,11 @@ const patchFor = (f: FakeFile): string => {
 };
 
 const notFound = () => Object.assign(new Error("Not Found"), { status: 404 });
+
+const writtenBy = (login: string) =>
+  login.endsWith("[bot]")
+    ? { user: { login, type: "Bot" }, author_association: "NONE" }
+    : { user: { login, type: "User" }, author_association: "COLLABORATOR" };
 
 export function fakeGh(state: FakePull): GitHubClient {
   let nextId = 1;
@@ -76,6 +91,7 @@ export function fakeGh(state: FakePull): GitHubClient {
           base: { sha: "base000000" },
           head: { sha: state.headSha, repo: { full_name: "o/r" } },
           user: { login: "author" },
+          author_association: state.association,
           html_url: "https://github.com/o/r/pull/1",
         },
       }),
@@ -84,7 +100,7 @@ export function fakeGh(state: FakePull): GitHubClient {
       }),
       listReviewComments: async () => ({ data: state.inline }),
       createReview: async (p: { comments: Array<{ body: string }> }) => {
-        state.inline.push(...p.comments.map((c) => ({ body: c.body })));
+        state.inline.push(...p.comments.map((c) => ({ body: c.body, ...writtenBy(state.viewer ?? BOT) })));
         return { data: {} };
       },
     },
@@ -92,7 +108,7 @@ export function fakeGh(state: FakePull): GitHubClient {
       listComments: async () => ({ data: state.comments }),
       createComment: async (p: { body: string }) => {
         const login = state.viewer ?? BOT;
-        state.comments.push({ id: nextId++, body: p.body, user: { login }, performed_via_github_app: { id: APP_ID } });
+        state.comments.push({ id: nextId++, body: p.body, ...writtenBy(login), performed_via_github_app: { id: APP_ID } });
         return { data: {} };
       },
       updateComment: async (p: { comment_id: number; body: string }) => {

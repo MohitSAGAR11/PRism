@@ -10,6 +10,8 @@ export interface PullRequestInfo {
   author: string;
   url: string;
   isFork: boolean;
+  /** The author's `author_association` with the repository, when GitHub gives one. */
+  authorAssociation?: string;
 }
 
 export async function getPullRequest(
@@ -26,6 +28,7 @@ export async function getPullRequest(
     headSha: data.head.sha,
     author: data.user?.login ?? "unknown",
     url: data.html_url,
+    authorAssociation: data.author_association,
     isFork: data.head.repo?.full_name !== `${ref.owner}/${ref.repo}`,
   };
 }

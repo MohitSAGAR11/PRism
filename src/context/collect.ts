@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { renderHunksForPrompt, type ParsedFile } from "../github/diff.js";
 import { numberLines } from "../github/pr.js";
 import type { ReviewSource } from "../review/source.js";
@@ -7,6 +8,8 @@ export interface FileContext {
   file: ParsedFile;
   /** Head-revision body with line numbers, or null when unavailable. */
   numberedContent: string | null;
+  /** Git's blob SHA of the body that was read, or null when none was. */
+  blobSha?: string | null;
   renderedDiff: string;
   tokens: number;
 }
@@ -49,6 +52,10 @@ export function renderFileContext(ctx: FileContext): string {
   return parts.join("\n");
 }
 
+function gitBlobSha(content: string): string {
+  return createHash("sha1").update(`blob ${Buffer.byteLength(content)}\0${content}`).digest("hex");
+}
+
 export async function buildFileContexts(
   source: Pick<ReviewSource, "readFile">,
   files: ParsedFile[],
@@ -58,7 +65,8 @@ export async function buildFileContexts(
       const renderedDiff = renderHunksForPrompt(file);
       const raw = await source.readFile(file.path);
       const numberedContent = raw === null ? null : numberLines(raw);
-      const ctx: FileContext = { file, numberedContent, renderedDiff, tokens: 0 };
+      const blobSha = raw === null ? null : gitBlobSha(raw);
+      const ctx: FileContext = { file, numberedContent, blobSha, renderedDiff, tokens: 0 };
       ctx.tokens = estimateTokens(renderFileContext(ctx));
       return ctx;
     }),

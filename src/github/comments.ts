@@ -1,5 +1,6 @@
 import type { GitHubClient, RepoRef } from "./client.js";
-import type { Owns } from "./identity.js";
+import type { CommentAuthor, Owns } from "./identity.js";
+import { isTrustedAuthor } from "./trust.js";
 import { parseState, type ReviewState, type Seal } from "../review/incremental.js";
 import { extractFingerprints } from "../review/schema.js";
 import { SHA_PREFIX, SUMMARY_MARKER, type InlineComment } from "../review/render.js";
@@ -23,6 +24,17 @@ export interface PostOptions {
 const MAX_COMMENT_CHARS = 65_536;
 
 /**
+ * Whether a marker in this comment may be acted on: ours, a bot's or a
+ * maintainer's. Anyone else can paste one.
+ */
+function believable(
+  comment: CommentAuthor & { author_association?: string; user?: { type?: string } | null },
+  owns?: Owns | null,
+): boolean {
+  return Boolean(owns?.(comment)) || comment.user?.type === "Bot" || isTrustedAuthor(comment.author_association);
+}
+
+/**
  * Fingerprints of findings this bot has already posted, across every push.
  *
  * Read from both the inline review comments and the summary body, because a
@@ -33,6 +45,7 @@ export async function collectPostedFingerprints(
   gh: GitHubClient,
   ref: RepoRef,
   pull: number,
+  owns?: Owns | null,
 ): Promise<Set<string>> {
   const fingerprints = new Set<string>();
 
@@ -41,7 +54,7 @@ export async function collectPostedFingerprints(
     pull_number: pull,
     per_page: 100,
   });
-  for (const c of reviewComments) {
+  for (const c of reviewComments.filter((c) => believable(c, owns))) {
     for (const fp of extractFingerprints(c.body ?? "")) fingerprints.add(fp);
   }
 
@@ -50,7 +63,7 @@ export async function collectPostedFingerprints(
     issue_number: pull,
     per_page: 100,
   });
-  for (const c of issueComments) {
+  for (const c of issueComments.filter((c) => believable(c, owns))) {
     for (const fp of extractFingerprints(c.body ?? "")) fingerprints.add(fp);
   }
 
@@ -77,7 +90,9 @@ export async function findSummaryComment(
 ): Promise<{ id: number; body: string } | null> {
   const comments = await summaryComments(gh, ref, pull);
   const own = owns ? comments.find(owns) : undefined;
-  const found = own ?? (owns && createIfNotOwned ? undefined : comments[0]);
+  // A maintainer's CLI run may update the Action's. The App only ever reads its
+  // own back, so it must not write into anyone else's.
+  const found = own ?? (createIfNotOwned ? undefined : comments.find((c) => believable(c)));
   return found ? { id: found.id, body: found.body ?? "" } : null;
 }
 

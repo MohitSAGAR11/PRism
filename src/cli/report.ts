@@ -45,7 +45,7 @@ export interface ReportOptions {
 /** A review as text for the terminal, most severe finding first. */
 export function formatReport(result: RunResult, opts: ReportOptions): string {
   const paint = (code: keyof typeof COLOR, text: string) => (opts.color ? COLOR[code] + text + COLOR.reset : text);
-  const open = [...result.survivors.filter((f) => meetsBar(f, result.cfg)), ...result.carried.findings];
+  const open = [...result.survivors.filter((f) => meetsBar(f, result.cfg)), ...result.carried.findings, ...(result.carried.notRechecked ?? [])];
   const findings = rankFindings(open);
 
   const blocks = findings.map((f: ReviewedFinding) => {
@@ -67,7 +67,9 @@ export function formatReport(result: RunResult, opts: ReportOptions): string {
   const outcome =
     result.filesReviewed === 0 && result.carried.paths.length === 0
       ? "No reviewable files in this change."
-      : findings.length === 0
+      : result.filesReviewed === 0 && findings.length === 0
+        ? "Nothing changed since the last review."
+        : findings.length === 0
         ? `No issues found in ${files}.`
         : `${findings.length} issue${findings.length === 1 ? "" : "s"} in ${files}.`;
 

@@ -139,6 +139,8 @@ export interface Carried {
   paths: string[];
   /** Open findings in those files. */
   findings: ReviewedFinding[];
+  /** Open findings in changed files that could not be completely reviewed this time. */
+  notRechecked?: ReviewedFinding[];
 }
 
 function detailsBlock(title: string, body: string): string {
@@ -165,10 +167,13 @@ function findingLine(f: ReviewedFinding): string {
   );
 }
 
-function headline(split: SplitResult, filesReviewed: number, carried: number): string {
+function headline(split: SplitResult, filesReviewed: number, carried: number, unchanged: boolean): string {
   const files = `${filesReviewed} reviewed file(s)`;
   const open = split.duplicates.length + carried;
   const still = `${open} finding(s) from an earlier push still apply.`;
+  if (filesReviewed === 0 && unchanged) {
+    return "Nothing changed since the last review." + (open > 0 ? ` ${still}` : "");
+  }
   if (split.inline.length > 0 || split.summaryOnly.length > 0) {
     return `Left ${split.inline.length} inline comment(s) across ${files}.` + (open > 0 ? ` ${still}` : "");
   }
@@ -183,12 +188,12 @@ function scopeSections(carried: Carried, filesReviewed: number): string[] {
       `${carried.paths.length} unchanged file(s) without reviewing them again.`,
     detailsBlock("Carried over (" + String(carried.paths.length) + ")", paths),
   ];
-  if (carried.findings.length > 0) {
-    sections.push(
-      "### Still open in unchanged files\n\n" + rankFindings(carried.findings).map(findingLine).join("\n"),
-    );
-  }
-  return sections;
+  return [...sections, ...openSection("Still open in unchanged files", carried.findings)];
+}
+
+function openSection(title: string, findings: ReviewedFinding[]): string[] {
+  if (findings.length === 0) return [];
+  return ["### " + title + "\n\n" + rankFindings(findings).map(findingLine).join("\n")];
 }
 
 export function renderSummary(opts: SummaryOptions): string {
@@ -196,11 +201,13 @@ export function renderSummary(opts: SummaryOptions): string {
   const sections: string[] = [];
 
   const carried = opts.carried?.paths.length ? opts.carried : null;
-  const open = carried?.findings.length ?? 0;
-  sections.push("## AI code review\n\n" + headline(split, opts.filesReviewed, open));
+  const notRechecked = opts.carried?.notRechecked ?? [];
+  const open = (carried?.findings.length ?? 0) + notRechecked.length;
+  sections.push("## AI code review\n\n" + headline(split, opts.filesReviewed, open, carried !== null));
 
   if (opts.risk) sections.push(opts.risk);
   if (carried) sections.push(...scopeSections(carried, opts.filesReviewed));
+  sections.push(...openSection("Open from an earlier review, not checked again", notRechecked));
 
   if (split.summaryOnly.length > 0) {
     sections.push(

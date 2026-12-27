@@ -7,6 +7,7 @@ import type { GitHubClient, RepoRef } from "../github/client.js";
 import { collectPostedFingerprints, loadReviewState, postReview } from "../github/comments.js";
 import type { ParsedFile } from "../github/diff.js";
 import { commentOwner, type Owns } from "../github/identity.js";
+import { isTrustedAuthor } from "../github/trust.js";
 import type { PullRequestInfo } from "../github/pr.js";
 import { addUsage, ZERO_USAGE, type Usage } from "../llm/client.js";
 import { ModelUnavailableError } from "../llm/errors.js";
@@ -22,6 +23,7 @@ import {
   renderNamed,
   reviewFingerprint,
   sealFor,
+  stillOpen,
   type ReviewState,
 } from "./incremental.js";
 import { renderSummary, reportedKeys, splitFindings, type Carried, type SplitResult } from "./render.js";
@@ -112,11 +114,15 @@ async function loadRepoConfig(source: ReviewSource, log: (m: string) => void): P
 
 /**
  * A file only counts as reviewed if its group ran, its findings were checked,
- * and the model saw all of it.
+ * and the model saw all of it as the file list names it.
  */
 function fullyReviewed(files: ParsedFile[], contexts: Map<string, FileContext>, missed: string[]): ParsedFile[] {
   const failed = new Set(missed);
-  return files.filter((f) => !failed.has(f.path) && contexts.get(f.path)?.numberedContent != null);
+  return files.filter((f) => {
+    const context = contexts.get(f.path);
+    // A push during the run can list a newer blob than the body that was read.
+    return !failed.has(f.path) && context?.numberedContent != null && context.blobSha === f.sha;
+  });
 }
 
 /** Review a pull request on GitHub and, unless it is a dry run, post the result. */
@@ -129,7 +135,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   const result = await reviewSource(
     source,
     opts,
-    () => collectPostedFingerprints(gh, ref, pull),
+    async () => collectPostedFingerprints(gh, ref, pull, opts.dryRun ? null : await identity()),
     async () => {
       const owns = seal ? await identity() : null;
       return seal && owns ? loadReviewState(gh, ref, pull, owns, seal) : null;
@@ -137,7 +143,9 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   );
   if (opts.dryRun || (result.files.length === 0 && result.carried.paths.length === 0)) return result;
 
-  if (result.cfg.incremental && !seal) {
+  if (result.cfg.incremental && !isTrustedAuthor(result.pr.authorAssociation)) {
+    opts.log?.("the author is not an owner, member or collaborator: every push reviews every file");
+  } else if (result.cfg.incremental && !seal) {
     opts.log?.("no API key that can sign the review record: every push reviews every file");
   }
   const outcome = await postReview({
@@ -146,7 +154,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
     inline: result.split.inline,
     summary: result.summary,
     state: result.state && seal ? encodeState(result.state, seal) : "",
-    owns: result.cfg.incremental ? await identity() : null,
+    owns: await identity(),
     createIfNotOwned: opts.appId !== undefined,
   });
   opts.log?.(
@@ -193,11 +201,13 @@ export async function reviewSource(
     conventions = [fileConventions, opts.teamRules ?? ""].filter((s) => s.trim()).join("\n\n");
   }
 
-  // A dry run writes no state and reads none: it is how models are compared.
-  const incremental = cfg.incremental && !opts.dryRun;
+  // A dry run writes no state and reads none: it is how models are compared. An
+  // outsider can steer a review of their own change to a clean result, so theirs
+  // is never remembered.
+  const incremental = cfg.incremental && !opts.dryRun && isTrustedAuthor(pr.authorAssociation);
   const stateKey = reviewFingerprint(cfg, opts.provider.baseUrl, conventions);
-  const previous = incremental && !opts.full && reviewable.length > 0 ? await reviewedBefore() : null;
-  const { changed, unchanged, findings } = carryOver(reviewable, previous, stateKey);
+  const previous = incremental && reviewable.length > 0 ? await reviewedBefore() : null;
+  const { changed, unchanged, findings } = carryOver(reviewable, opts.full ? null : previous, stateKey);
   const carried: Carried = { paths: unchanged.map((f) => f.path), findings };
   if (incremental) log(`${unchanged.length} file(s) unchanged since the last review`);
 
@@ -300,22 +310,26 @@ export async function reviewSource(
   const usage = addUsage(found.usage, checked.usage);
   const models = [...new Set([...found.servedBy, ...checked.servedBy])].sort();
 
+  const missed = [...found.failures.flatMap((f) => f.paths), ...checked.unchecked];
+  // Files over the cap were due again too, and nobody looked at them.
+  const pending = [...changed.slice(cfg.maxFiles), ...files.filter((f) => missed.includes(f.path))];
+  const reported = checked.survivors.filter((f) => meetsBar(f, cfg));
+  const notRechecked = stillOpen(previous, pending, [...reported, ...checked.refuted]);
+  // The score describes the code as it stands, not only what was looked at.
+  const open = [...reported, ...carried.findings, ...notRechecked];
+
+  const done = fullyReviewed(files, contextsByPath, missed);
+  const state = incremental
+    ? buildState({ fingerprint: stateKey, files: [...unchanged, ...done], pending, findings: open })
+    : null;
+
   // The ledger must carry forward everything already known plus everything
   // reported now, or a summary-only finding reappears on the next push.
   const knownFingerprints = [
     ...alreadyPosted,
     ...checked.survivors.filter((f) => !split.belowBar.includes(f)).flatMap(reportedKeys),
-    ...carried.findings.flatMap(reportedKeys),
+    ...[...carried.findings, ...notRechecked].flatMap(reportedKeys),
   ];
-  // The score describes the code as it stands, carried-over files included.
-  const open = [...checked.survivors.filter((f) => meetsBar(f, cfg)), ...carried.findings];
-
-  const missed = [...found.failures.flatMap((f) => f.paths), ...checked.unchecked];
-  const done = fullyReviewed(files, contextsByPath, missed);
-  const state = incremental
-    ? buildState({ fingerprint: stateKey, files: [...unchanged, ...done], findings: open })
-    : null;
-
   const summary = renderSummary({
     split,
     refuted: checked.refuted,
@@ -328,7 +342,7 @@ export async function reviewSource(
     knownFingerprints,
     dryRun: opts.dryRun,
     risk: renderRiskSection(open),
-    carried,
+    carried: { ...carried, notRechecked },
   });
 
   return {
@@ -341,7 +355,7 @@ export async function reviewSource(
     survivors: checked.survivors,
     failures: found.failures,
     files,
-    carried,
+    carried: { ...carried, notRechecked },
     state,
   };
 }

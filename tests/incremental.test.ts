@@ -14,6 +14,7 @@ import {
   type FakePull,
 } from "./helpers/fake-review.js";
 
+const OUTSIDER = { user: { login: "author", type: "User" }, author_association: "NONE" };
 const A = "src/a.ts";
 const B = "src/b.ts";
 const C = "src/c.ts";
@@ -127,7 +128,7 @@ describe("what makes it review everything", () => {
 
   it("state forged by someone else", async () => {
     const { state, model } = await reviewedOnce();
-    state.comments = state.comments.map((c) => ({ ...c, user: { login: "author" }, performed_via_github_app: undefined }));
+    state.comments = state.comments.map((c) => ({ ...c, ...OUTSIDER, performed_via_github_app: undefined }));
 
     expect(await secondPush(state, model)).toEqual([A, B, C]);
   });
@@ -142,7 +143,7 @@ describe("what makes it review everything", () => {
   it("a forged comment posted after the real one is ignored", async () => {
     const { state, model } = await reviewedOnce();
     const forged = state.comments[0]!.body;
-    state.comments.push({ id: 99, body: forged, user: { login: "author" } });
+    state.comments.push({ id: 99, body: forged, ...OUTSIDER });
 
     expect(await secondPush(state, model)).toEqual([B]);
     expect(state.comments.at(-1)!.body).toBe(forged);
@@ -326,7 +327,7 @@ describe("the signature on the record", () => {
   it("must match the record, whoever edited the bot's comment", async () => {
     const tamper = (body: string) =>
       body.replace(marker, (_, data: string, sig: string) => {
-        const json = Buffer.from(data, "base64url").toString("utf8").replace("src_b_ts-v1", "src_b_ts-v2");
+        const json = Buffer.from(data, "base64url").toString("utf8").replace(file(B).sha, file(B, 2).sha);
         return `ai-review:state=${Buffer.from(json).toString("base64url")}${sig}`;
       });
 

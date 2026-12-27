@@ -4,6 +4,7 @@ import { CATEGORIES, SEVERITIES, type Config } from "../config.js";
 import { renderHunksForPrompt, type ParsedFile } from "../github/diff.js";
 import { estimateTokens } from "../util/tokens.js";
 import { buildReviewSystemPrompt, buildVerifySystemPrompt } from "./prompt.js";
+import { reportedKeys } from "./render.js";
 import type { Finding, ReviewedFinding } from "./schema.js";
 
 /**
@@ -111,17 +112,36 @@ function storeFinding(f: ReviewedFinding): StoredFinding {
   };
 }
 
+/**
+ * Findings an earlier review left open in files that were due again and did not
+ * get a complete review: a failed call, a failed check, the file cap. What this
+ * run found or refuted for itself is not repeated.
+ */
+export function stillOpen(
+  previous: ReviewState | null,
+  notReviewed: ParsedFile[],
+  decided: ReviewedFinding[],
+): ReviewedFinding[] {
+  const paths = new Set(notReviewed.map((f) => f.path));
+  const known = new Set(decided.flatMap(reportedKeys));
+  return (previous?.findings ?? [])
+    .filter((f) => paths.has(f.file) && !known.has(f.fingerprint) && !known.has(f.defectKey))
+    .map(restoreFinding);
+}
+
 export function buildState(opts: {
   fingerprint: string;
   /** Carried over, plus those reviewed in full this time. */
   files: ParsedFile[];
+  /** Due again but not completely reviewed: not recorded, but their findings are. */
+  pending: ParsedFile[];
   findings: ReviewedFinding[];
 }): ReviewState {
   const files = opts.files.flatMap((f): Array<[string, string]> => {
     const key = contentKey(f);
     return key === null ? [] : [[f.path, key]];
   });
-  const paths = new Set(files.map(([path]) => path));
+  const paths = new Set([...files.map(([path]) => path), ...opts.pending.map((f) => f.path)]);
   return {
     fingerprint: opts.fingerprint,
     files,

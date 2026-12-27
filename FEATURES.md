@@ -546,11 +546,24 @@ Kebab-case for Action inputs, snake_case in YAML.
 | `min_confidence` | `min-confidence` | — | `0.7` | Minimum calibrated confidence. |
 | `max_inline_comments` | `max-inline-comments` | `--max-inline` | `15` | Overflow is demoted to the summary, never dropped. |
 | `max_files` | — | — | `60` | Files past the cap are named in the summary as skipped. |
+| `incremental` | — | `--full` overrides | `true` | On a later push, review only the files changed since the last review. |
 | `paths_ignore` | `paths-ignore` | — | `[]` | Extra globs on top of the built-in generated-file list. |
 | `focus` | `focus` | — | `[]` | Categories to weight. Others surface only at high/critical. |
 | `custom_rules` | — | — | `[]` | Repo-specific rules, always reportable at medium+. |
 | — | `pull-number` | (positional) | from payload | Which PR to review. |
 | — | `dry-run` | (default; `--post` to write) | `false` / `true` | Analyse and log, write nothing. |
+
+### Incremental review on later pushes
+
+**Files:** `src/review/incremental.ts`, `src/github/identity.ts`
+
+The summary comment ends with a hidden record: each reviewed file's blob SHA and
+a hash of its diff, the open findings, and a fingerprint of config, models,
+conventions and prompts. A file is recorded only if its request group ran, its
+findings could be verified and the model saw its full content; files over the
+cap or skipped are never recorded. The record is read only from PRism's own
+comment and only when it is the last thing in it. Anything wrong with it means a
+full review. The README lists when else that happens.
 
 ### 16 & 17. Focus categories and custom rules
 

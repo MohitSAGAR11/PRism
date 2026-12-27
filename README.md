@@ -191,6 +191,7 @@ like `sevrity_threshold` fails loudly instead of being silently ignored.
 | `min_confidence` | `0.7` | Minimum calibrated confidence. |
 | `max_inline_comments` | `15` | Overflow is demoted to the summary, never dropped. |
 | `max_files` | `60` | Files past the cap are named in the summary as skipped. |
+| `incremental` | `true` | On a later push, review only the files changed since the last review. See below. |
 | `paths_ignore` | `[]` | Extra globs, on top of the built-in generated-file list. |
 | `focus` | `[]` | Categories to weight. Others surface only at high/critical. |
 | `custom_rules` | `[]` | Repo-specific rules, always reportable at medium+. |
@@ -202,6 +203,37 @@ request cannot change how it is reviewed or what it costs you.
 Action inputs override the file, so a workflow can tune a repo without
 committing to it. Every key above has a kebab-case input equivalent — see
 [`action.yml`](action.yml).
+
+### Later pushes
+
+PRism records in its summary comment which files it has reviewed. On the next
+push it reviews only the files whose content changed, sends the other files'
+diffs along as background (up to 8,000 tokens, in each of the two passes), and
+lists their open findings as carried over. The score still counts them.
+
+It reviews everything when the config, models, team rules or prompts changed,
+when the record is missing or cannot be trusted, and when you ask: reopen the
+pull request (App and Action), re-run the workflow (Action), or pass `--full`
+(command line). A dry run is never incremental.
+
+The record is read only from a comment written by PRism itself: the App, or the
+account behind the token. With the default Action token that account is
+`github-actions[bot]`, which every workflow in the repository shares, so a
+workflow that copies pull request text into a comment can forge a record.
+
+The limit of this: a change that breaks an unchanged file is only caught if the
+model sees it from the background diffs. Set `incremental: false` to review
+every file on every push.
+
+Input of a second push, on synthetic pull requests with a fake model
+(`npm run bench:incremental`; token estimate, not a bill):
+
+| Pull request | Off | On |
+|---|---|---|
+| 20 files of 300 lines, 2 changed | 138,532 | 49,002 (2.8x less) |
+| 20 files, all changed | 145,090 | 145,090 |
+| 3 files of 100 lines, 1 changed | 10,837 | 8,389 (1.3x less) |
+| 3 new files, 1 changed | 15,877 | 15,949 (no saving) |
 
 ### A note on `verify_model`
 

@@ -555,12 +555,13 @@ Kebab-case for Action inputs, snake_case in YAML.
 
 ### Incremental review on later pushes
 
-**Files:** `src/review/incremental.ts`, `src/github/identity.ts`
+**Files:** `src/review/incremental.ts`, `src/github/identity.ts`, `src/github/trust.ts`
 
-Only pull requests whose `author_association` is owner, member or collaborator
-are reviewed incrementally; an outsider could steer a clean result and have it
-carried. The summary comment ends with a hidden record: each reviewed file's blob SHA and
-a hash of its diff, the open findings, and a fingerprint of config, models,
+Only pull requests whose `author_association` is owner, member or collaborator,
+from this repository or the author's own fork, are reviewed incrementally; an
+outsider who can push could steer a clean result and have it carried. The
+summary comment ends with a hidden record: each reviewed file's blob SHA and a
+hash of its diff, the open findings, and a fingerprint of config, models,
 conventions and prompts. A file is recorded only if its request group ran, its
 findings could be verified and the model saw its full content; files over the
 cap or skipped are never recorded. The record is read only from PRism's own

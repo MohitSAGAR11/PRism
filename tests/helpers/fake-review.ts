@@ -35,6 +35,8 @@ export interface FakePull {
   inline: Array<Pick<FakeComment, "body" | "user" | "author_association">>;
   /** What GitHub says the author of the pull request is to the repository. */
   association?: string;
+  /** The repository its branch lives in: `o/r` itself unless set, null once a fork is deleted. */
+  headRepo?: string | null;
   /** Null when the token cannot say who it is. */
   viewer: string | null;
 }
@@ -66,6 +68,10 @@ const patchFor = (f: FakeFile): string => {
   return [`@@ -0,0 +1,${lines.length} @@`, ...lines.map((l) => `+${l}`)].join("\n");
 };
 
+function headRepo({ headRepo: name = "o/r" }: FakePull) {
+  return name === null ? null : { full_name: name, owner: { login: name.split("/")[0]! } };
+}
+
 const notFound = () => Object.assign(new Error("Not Found"), { status: 404 });
 
 const writtenBy = (login: string) =>
@@ -89,7 +95,7 @@ export function fakeGh(state: FakePull): GitHubClient {
           body: "",
           state: "open",
           base: { sha: "base000000" },
-          head: { sha: state.headSha, repo: { full_name: "o/r" } },
+          head: { sha: state.headSha, repo: headRepo(state) },
           user: { login: "author" },
           author_association: state.association,
           html_url: "https://github.com/o/r/pull/1",

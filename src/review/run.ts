@@ -7,7 +7,7 @@ import type { GitHubClient, RepoRef } from "../github/client.js";
 import { collectPostedFingerprints, loadReviewState, postReview } from "../github/comments.js";
 import type { ParsedFile } from "../github/diff.js";
 import { commentOwner, type Owns } from "../github/identity.js";
-import { isTrustedAuthor } from "../github/trust.js";
+import { isTrustedPull } from "../github/trust.js";
 import type { PullRequestInfo } from "../github/pr.js";
 import { addUsage, ZERO_USAGE, type Usage } from "../llm/client.js";
 import { ModelUnavailableError } from "../llm/errors.js";
@@ -143,8 +143,8 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   );
   if (opts.dryRun || (result.files.length === 0 && result.carried.paths.length === 0)) return result;
 
-  if (result.cfg.incremental && !isTrustedAuthor(result.pr.authorAssociation)) {
-    opts.log?.("the author is not an owner, member or collaborator: every push reviews every file");
+  if (result.cfg.incremental && !isTrustedPull(result.pr)) {
+    opts.log?.("someone outside the repository can push to this pull request: every push reviews every file");
   } else if (result.cfg.incremental && !seal) {
     opts.log?.("no API key that can sign the review record: every push reviews every file");
   }
@@ -204,7 +204,7 @@ export async function reviewSource(
   // A dry run writes no state and reads none: it is how models are compared. An
   // outsider can steer a review of their own change to a clean result, so theirs
   // is never remembered.
-  const incremental = cfg.incremental && !opts.dryRun && isTrustedAuthor(pr.authorAssociation);
+  const incremental = cfg.incremental && !opts.dryRun && isTrustedPull(pr);
   const stateKey = reviewFingerprint(cfg, opts.provider.baseUrl, conventions);
   const previous = incremental && reviewable.length > 0 ? await reviewedBefore() : null;
   const { changed, unchanged, findings } = carryOver(reviewable, opts.full ? null : previous, stateKey);

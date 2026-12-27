@@ -212,10 +212,11 @@ diffs to the find pass as background (up to 8,000 tokens), and lists their open
 findings as carried over. The score still counts them. The verify pass gets one
 of those diffs only when the finding names that file.
 
-Only pull requests by an owner, member or collaborator get this. Anyone else
-could steer a review of their own change to a clean result and have it
-remembered, so theirs are reviewed in full on every push. (GitHub may report a
-private organisation member as a contributor, which also means a full review.)
+Only pull requests by an owner, member or collaborator get this, from a branch
+in the repository or in their own fork. Anyone else who can push could steer a
+review of their own change to a clean result and have it remembered, so those
+pull requests are reviewed in full on every push. (GitHub may report a private
+organisation member as a contributor, which also means a full review.)
 
 It reviews everything when the config, models, team rules or prompts changed,
 when the record is missing or cannot be trusted, and when you ask: reopen the

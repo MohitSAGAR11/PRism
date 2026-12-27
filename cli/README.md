@@ -27,10 +27,10 @@ prism-reviewer review owner/repo#123 --post
 ```
 
 With `--post`, a later review of the same pull request covers only the files
-changed since the last one, if its author is an owner, member or collaborator;
-outsiders could otherwise have a steered clean result remembered. Add `--full`
-to review every file again. This needs
-a model API key to sign its record, so with most local models every run is full.
+changed since the last one, if only owners, members or collaborators can push to
+it; outsiders could otherwise have a steered clean result remembered. Add
+`--full` to review every file again. This needs a model API key to sign its
+record, so with most local models every run is full.
 
 Files that usually hold secrets (`.env`, `*.pem`, SSH keys) are never sent in a
 local review.

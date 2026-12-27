@@ -10,6 +10,8 @@ export interface PullRequestInfo {
   author: string;
   url: string;
   isFork: boolean;
+  /** Who owns the repository its branch lives in. Missing once a fork is deleted. */
+  headOwner?: string;
   /** The author's `author_association` with the repository, when GitHub gives one. */
   authorAssociation?: string;
 }
@@ -29,6 +31,7 @@ export async function getPullRequest(
     author: data.user?.login ?? "unknown",
     url: data.html_url,
     authorAssociation: data.author_association,
+    headOwner: data.head.repo?.owner?.login,
     isFork: data.head.repo?.full_name !== `${ref.owner}/${ref.repo}`,
   };
 }

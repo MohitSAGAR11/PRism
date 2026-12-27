@@ -29,7 +29,7 @@ async function secondPush(shape: Shape, incremental: boolean) {
   const at = (i: number, version: number): FakeFile => file(pathOf(i), version, shape.lines, shape.added);
   const state = fakePull(Array.from({ length: shape.files }, (_, i) => at(i, 1)));
   const model = fakeModel();
-  // Findings in two files that change (where two do) and in the last one.
+  // One finding in each of the first two files and in the last one.
   model.flag.add(pathOf(0)).add(pathOf(1)).add(pathOf(shape.files - 1));
   const review = () => reviewOnce(state, model, { inputs: { incremental } });
   await review();

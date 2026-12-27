@@ -19,8 +19,9 @@ import {
   carryOver,
   encodeState,
   renderBackground,
+  renderNamed,
   reviewFingerprint,
-  withPriorVerdict,
+  sealFor,
   type ReviewState,
 } from "./incremental.js";
 import { renderSummary, reportedKeys, splitFindings, type Carried, type SplitResult } from "./render.js";
@@ -93,8 +94,8 @@ export interface RunResult {
   files: ParsedFile[];
   /** Files left as the last review found them. */
   carried: Carried;
-  /** Hidden marker for the next run, "" when there is nothing to remember. */
-  state: string;
+  /** What to remember for the next run, or null when nothing is. */
+  state: ReviewState | null;
 }
 
 async function loadRepoConfig(source: ReviewSource, log: (m: string) => void): Promise<FileConfig> {
@@ -124,23 +125,27 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   const source = await pullRequestSource(gh, ref, pull, { configFromBase: opts.configFromBase });
   let owner: Promise<Owns | null> | undefined;
   const identity = (): Promise<Owns | null> => (owner ??= commentOwner(gh, opts.appId));
+  const seal = sealFor(opts.provider.apiKey, `${ref.owner}/${ref.repo}`, pull);
   const result = await reviewSource(
     source,
     opts,
     () => collectPostedFingerprints(gh, ref, pull),
     async () => {
-      const owns = await identity();
-      return owns ? loadReviewState(gh, ref, pull, owns) : null;
+      const owns = seal ? await identity() : null;
+      return seal && owns ? loadReviewState(gh, ref, pull, owns, seal) : null;
     },
   );
   if (opts.dryRun || (result.files.length === 0 && result.carried.paths.length === 0)) return result;
 
+  if (result.cfg.incremental && !seal) {
+    opts.log?.("no API key that can sign the review record: every push reviews every file");
+  }
   const outcome = await postReview({
     gh, ref, pull,
     headSha: result.pr.headSha,
     inline: result.split.inline,
     summary: result.summary,
-    state: result.state,
+    state: result.state && seal ? encodeState(result.state, seal) : "",
     owns: result.cfg.incremental ? await identity() : null,
     createIfNotOwned: opts.appId !== undefined,
   });
@@ -191,8 +196,8 @@ export async function reviewSource(
   // A dry run writes no state and reads none: it is how models are compared.
   const incremental = cfg.incremental && !opts.dryRun;
   const stateKey = reviewFingerprint(cfg, opts.provider.baseUrl, conventions);
-  const previous = incremental && reviewable.length > 0 ? await reviewedBefore() : null;
-  const { changed, unchanged, findings } = carryOver(reviewable, previous, { fingerprint: stateKey, full: opts.full });
+  const previous = incremental && !opts.full && reviewable.length > 0 ? await reviewedBefore() : null;
+  const { changed, unchanged, findings } = carryOver(reviewable, previous, stateKey);
   const carried: Carried = { paths: unchanged.map((f) => f.path), findings };
   if (incremental) log(`${unchanged.length} file(s) unchanged since the last review`);
 
@@ -226,7 +231,7 @@ export async function reviewSource(
     return {
       pr, cfg, split, refuted: [], summary,
       usage: ZERO_USAGE, models: [], filesReviewed: 0, skipped, posted: false,
-      candidates: [], survivors: [], failures: [], files: [], carried, state: "",
+      candidates: [], survivors: [], failures: [], files: [], carried, state: null,
     };
   }
 
@@ -265,26 +270,18 @@ export async function reviewSource(
   log(`${found.findings.length} candidate finding(s)`);
   emit({ type: "candidates", findings: found.findings });
 
-  // Repeats are dropped from the comments whatever a second check would say,
-  // so they are not paid for twice.
-  const alreadyPosted = await postedBefore();
-  const posted = (f: ReviewedFinding) => reportedKeys(f).some((key) => alreadyPosted.has(key));
-  const repeats = found.findings.filter(posted).map((f) => withPriorVerdict(f, previous));
-  const unposted = found.findings.filter((f) => !posted(f));
-  if (repeats.length > 0) log(`${repeats.length} already reported, not verified again`);
-
   const checked = await verify({
     client: opts.client,
     provider: opts.provider,
     cfg,
-    findings: unposted,
+    findings: found.findings,
     contextsByPath,
     conventions,
-    background,
+    related: (finding) => renderNamed(unchanged, finding, budget),
     onProgress: log,
     onVerdict: (finding, refuted, reason) => emit({ type: "verdict", finding, refuted, reason }),
   });
-  if (checked.errors.length > 0 && checked.errors.length === unposted.length) {
+  if (checked.errors.length > 0 && checked.errors.length === found.findings.length) {
     // Unchecked findings stay below the reporting bar, so this too would read
     // as a clean review. A wrong verify model is the usual cause.
     throw new ModelUnavailableError(`verify model ${cfg.verifyModel}: ${checked.errors[0]}`);
@@ -292,9 +289,9 @@ export async function reviewSource(
   log(`${checked.survivors.length} survived verification, ${checked.refuted.length} refuted`);
   emit({ type: "verified", survived: checked.survivors.length, refuted: checked.refuted.length });
 
-  const survivors = [...checked.survivors, ...repeats];
+  const alreadyPosted = await postedBefore();
   const split = splitFindings({
-    findings: survivors,
+    findings: checked.survivors,
     filesByPath,
     cfg,
     alreadyPosted,
@@ -307,17 +304,17 @@ export async function reviewSource(
   // reported now, or a summary-only finding reappears on the next push.
   const knownFingerprints = [
     ...alreadyPosted,
-    ...survivors.filter((f) => !split.belowBar.includes(f)).flatMap(reportedKeys),
+    ...checked.survivors.filter((f) => !split.belowBar.includes(f)).flatMap(reportedKeys),
     ...carried.findings.flatMap(reportedKeys),
   ];
   // The score describes the code as it stands, carried-over files included.
-  const open = [...survivors.filter((f) => meetsBar(f, cfg)), ...carried.findings];
+  const open = [...checked.survivors.filter((f) => meetsBar(f, cfg)), ...carried.findings];
 
   const missed = [...found.failures.flatMap((f) => f.paths), ...checked.unchecked];
   const done = fullyReviewed(files, contextsByPath, missed);
   const state = incremental
-    ? encodeState(buildState({ fingerprint: stateKey, files: [...unchanged, ...done], findings: open }))
-    : "";
+    ? buildState({ fingerprint: stateKey, files: [...unchanged, ...done], findings: open })
+    : null;
 
   const summary = renderSummary({
     split,
@@ -341,7 +338,7 @@ export async function reviewSource(
     filesReviewed: files.length,
     skipped, posted: false,
     candidates: found.findings,
-    survivors,
+    survivors: checked.survivors,
     failures: found.failures,
     files,
     carried,

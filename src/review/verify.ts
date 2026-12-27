@@ -21,8 +21,8 @@ export interface VerifyOptions {
   contextsByPath: Map<string, FileContext>;
   /** Repository conventions + team rules, so convention findings are judged against them. */
   conventions?: string;
-  /** The same background the find pass saw, or it refutes what rests on it. */
-  background?: string;
+  /** Code from other files that one finding rests on, or "". */
+  related?: (finding: ReviewedFinding) => string;
   onProgress?: (message: string) => void;
   /** Called as each verdict lands, in completion order. Observational only. */
   onVerdict?: (finding: ReviewedFinding, refuted: boolean, reason: string) => void;
@@ -62,7 +62,8 @@ export async function verify(opts: VerifyOptions): Promise<VerifyResult> {
   const verdicts = await mapPool(opts.findings, VERIFY_CONCURRENCY, async (finding, i) => {
     opts.onProgress?.(`verifying ${i + 1}/${opts.findings.length}: ${finding.title}`);
     const ctx = opts.contextsByPath.get(finding.file);
-    const code = ctx ? renderFileContext(ctx) : "(file context unavailable)";
+    const own = ctx ? renderFileContext(ctx) : "(file context unavailable)";
+    const code = [own, opts.related?.(finding)].filter(Boolean).join("\n\n");
     try {
       const result = await completeStructured({
         client: opts.client,
@@ -70,7 +71,7 @@ export async function verify(opts: VerifyOptions): Promise<VerifyResult> {
         model: opts.cfg.verifyModel,
         fallbackModels: opts.cfg.fallbackModels,
         system,
-        user: buildVerifyUserPrompt(finding, code, opts.background),
+        user: buildVerifyUserPrompt(finding, code),
         schema: VerdictResponseSchema,
         schemaName: "verdict",
         effort: opts.cfg.effort,

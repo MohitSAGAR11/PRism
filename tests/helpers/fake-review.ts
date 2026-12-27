@@ -8,6 +8,7 @@ import { estimateTokens } from "../../src/util/tokens.js";
 
 export const BOT = "github-actions[bot]";
 export const APP_ID = 7;
+export const API_KEY = "sk-test-0123456789abcdef";
 
 export interface FakeFile {
   path: string;
@@ -120,18 +121,22 @@ export interface FakeModel {
   breakOn: Set<string>;
   /** Make every verify call fail. */
   verifyDown: boolean;
+  /** What a finding says, which is where it names another file. */
+  body: string;
+  /** Make the verify pass refute. */
+  refute: boolean;
 }
 
 const reviewedPaths = (user: string): string[] => [...user.matchAll(/<file path="([^"]+)"/g)].map((m) => m[1]!);
 
-const finding = (path: string) => ({
+const finding = (path: string, body: string) => ({
   file: path,
   line: 1,
   category: "bug",
   severity: "high",
   confidence: 0.9,
   title: `Broken ${path}`,
-  body: "It is wrong.",
+  body,
   failure_scenario: "Any call fails.",
   suggested_patch: null,
 });
@@ -144,6 +149,8 @@ export function fakeModel(): FakeModel {
     flag: new Set(),
     breakOn: new Set(),
     verifyDown: false,
+    body: "It is wrong.",
+    refute: false,
   };
   const create = async (req: { messages: Array<{ content: string }> }) => {
     const [system = "", user = ""] = req.messages.map((m) => m.content);
@@ -153,11 +160,12 @@ export function fakeModel(): FakeModel {
     let answer: unknown;
     if (pass === "verify") {
       if (self.verifyDown) throw new Error("verify model is down");
-      answer = { reason: "It is real.", conclusion: "finding_is_correct", corrected_severity: null, corrected_confidence: null };
+      const conclusion = self.refute ? "finding_is_wrong" : "finding_is_correct";
+      answer = { reason: "Looked.", conclusion, corrected_severity: null, corrected_confidence: null };
     } else {
       const paths = reviewedPaths(user);
       if (paths.some((p) => self.breakOn.has(p))) throw new Error("model is down");
-      answer = { findings: paths.filter((p) => self.flag.has(p)).map(finding) };
+      answer = { findings: paths.filter((p) => self.flag.has(p)).map((p) => finding(p, self.body)) };
     }
     return { model: "fake", choices: [{ message: { content: JSON.stringify(answer) } }] };
   };
@@ -167,9 +175,11 @@ export function fakeModel(): FakeModel {
 
 const provider: ModelProvider = {
   baseUrl: "https://fake.example/v1",
-  apiKey: "",
+  apiKey: API_KEY,
   fetch: (async () => new Response(JSON.stringify({ data: [] }))) as typeof fetch,
 };
+
+export const fakeProvider = (over: Partial<ModelProvider> = {}): ModelProvider => ({ ...provider, ...over });
 
 export function reviewOnce(state: FakePull, model: FakeModel, over: Partial<RunOptions> = {}): Promise<RunResult> {
   return run({

@@ -251,7 +251,7 @@ function fakeRunResult(): RunResult {
     failures: [],
     files: [FILE],
     carried: { paths: [], findings: [] },
-    state: "",
+    state: null,
   };
 }
 

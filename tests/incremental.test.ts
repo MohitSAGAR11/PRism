@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { wantsFullReview } from "../src/review/incremental.js";
-import { APP_ID, fakeGh, fakeModel, fakePull, file, push, reviewOnce, type FakeModel, type FakePull } from "./helpers/fake-review.js";
+import {
+  API_KEY,
+  APP_ID,
+  fakeGh,
+  fakeModel,
+  fakeProvider,
+  fakePull,
+  file,
+  push,
+  reviewOnce,
+  type FakeModel,
+  type FakePull,
+} from "./helpers/fake-review.js";
 
 const A = "src/a.ts";
 const B = "src/b.ts";
@@ -194,7 +206,7 @@ describe("files that were not really reviewed", () => {
     const state = fakePull([file("x/a.ts", 1, 2500), file("y/b.ts", 1, 2500)]);
     const model = fakeModel();
     model.breakOn.add("y/b.ts");
-    const small = { provider: { baseUrl: "https://fake.example/v1", apiKey: "", contextLength: 100_000, fetch: (async () => new Response("{}")) as typeof fetch } };
+    const small = { provider: { baseUrl: "https://fake.example/v1", apiKey: API_KEY, contextLength: 100_000, fetch: (async () => new Response("{}")) as typeof fetch } };
     await reviewOnce(state, model, small);
     model.calls.length = 0;
     model.breakOn.clear();
@@ -242,16 +254,117 @@ describe("files that were not really reviewed", () => {
 });
 
 describe("repeat findings", () => {
-  it("are not verified again, and stay in the score", async () => {
+  it("are checked again, so a fixed one stops applying", async () => {
     const { state, model } = await reviewedOnce([B]);
-    const before = /Quality score:\*\* (\d+)/.exec(summaryOf(state))![1];
     push(state);
+    model.refute = true;
 
     const result = await reviewOnce(state, model, { full: true });
 
-    expect(model.calls.filter((c) => c.pass === "verify")).toEqual([]);
-    expect(result.split.duplicates.map((f) => f.file)).toEqual([B]);
-    expect(/Quality score:\*\* (\d+)/.exec(summaryOf(state))![1]).toBe(before);
+    expect(model.calls.filter((c) => c.pass === "verify")).toHaveLength(1);
+    expect(result.split.duplicates).toEqual([]);
+    expect(summaryOf(state)).not.toContain("still apply");
+    expect(summaryOf(state)).toContain("Quality score:** 100/100");
+  });
+});
+
+describe("what the verifier is given of unchanged files", () => {
+  async function verifyPrompt(files: string[], body: string): Promise<string> {
+    const state = fakePull(files.map((path) => file(path)));
+    const model = fakeModel();
+    await reviewOnce(state, model);
+    model.calls.length = 0;
+    model.flag.add(files[0]!);
+    model.body = body;
+    push(state, file(files[0]!, 2));
+    await reviewOnce(state, model);
+    return model.calls.find((c) => c.pass === "verify")!.user;
+  }
+  const diffs = (user: string): string[] => [...user.matchAll(/<diff path="([^"]+)"/g)].map((m) => m[1]!);
+
+  it("nothing, when the finding names none", async () => {
+    expect(diffs(await verifyPrompt([A, B, C], "It is wrong."))).toEqual([]);
+  });
+
+  it("the diff of a file named by its path", async () => {
+    expect(diffs(await verifyPrompt([A, B, C], `This breaks ${B}.`))).toEqual([B]);
+  });
+
+  it("the diff of a file named by a file name only one of them has", async () => {
+    expect(diffs(await verifyPrompt([A, B, C], "The caller in c.ts now fails."))).toEqual([C]);
+  });
+
+  it("nothing for a file name two of them share, or one inside a longer name", async () => {
+    const files = [A, "x/index.ts", "y/index.ts", "z/c.ts"];
+    expect(diffs(await verifyPrompt(files, "See index.ts and abc.ts."))).toEqual([]);
+  });
+
+  it("asks the find pass to name the file it breaks", async () => {
+    const { state, model } = await reviewedOnce();
+    push(state, file(B, 2));
+    await reviewOnce(state, model);
+
+    expect(model.calls[0]!.user).toContain("name that file by its path");
+  });
+});
+
+describe("the signature on the record", () => {
+  const marker = /ai-review:state=([A-Za-z0-9_-]+)(\.[0-9a-f]+)?/;
+
+  async function reviewedAfter(edit: (body: string) => string, over = {}): Promise<string[]> {
+    const { state, model } = await reviewedOnce();
+    state.comments = state.comments.map((c) => ({ ...c, body: edit(c.body) }));
+    push(state, file(B, 2));
+    await reviewOnce(state, model, over);
+    return reviewed(model);
+  }
+
+  it("is required", async () => {
+    expect(await reviewedAfter((body) => body.replace(marker, "ai-review:state=$1"))).toEqual([A, B, C]);
+  });
+
+  it("must match the record, whoever edited the bot's comment", async () => {
+    const tamper = (body: string) =>
+      body.replace(marker, (_, data: string, sig: string) => {
+        const json = Buffer.from(data, "base64url").toString("utf8").replace("src_b_ts-v1", "src_b_ts-v2");
+        return `ai-review:state=${Buffer.from(json).toString("base64url")}${sig}`;
+      });
+
+    expect(await reviewedAfter(tamper)).toEqual([A, B, C]);
+  });
+
+  it("is bound to the pull request and the repository", async () => {
+    expect(await reviewedAfter((b) => b, { pull: 2 })).toEqual([A, B, C]);
+    expect(await reviewedAfter((b) => b, { ref: { owner: "o", repo: "other" } })).toEqual([A, B, C]);
+  });
+
+  it("does not survive a changed key", async () => {
+    const provider = fakeProvider({ apiKey: "sk-another-0123456789abcdef" });
+
+    expect(await reviewedAfter((b) => b, { provider })).toEqual([A, B, C]);
+  });
+
+  it.each(["", "ollama"])("cannot be made with the key %j, so every file is reviewed", async (apiKey) => {
+    const state = fakePull([file(A), file(B)]);
+    const model = fakeModel();
+    const local = { provider: fakeProvider({ apiKey }) };
+    await reviewOnce(state, model, local);
+    model.calls.length = 0;
+    push(state, file(B, 2));
+
+    await reviewOnce(state, model, local);
+
+    expect(reviewed(model)).toEqual([A, B]);
+    expect(summaryOf(state)).not.toContain("ai-review:state=");
+  });
+
+  it("never shows the key", async () => {
+    const lines: string[] = [];
+    const state = fakePull([file(A)]);
+    await reviewOnce(state, fakeModel(), { log: (m) => lines.push(m) });
+
+    expect(summaryOf(state)).toContain("ai-review:state=");
+    expect(`${lines.join("\n")}${summaryOf(state)}`).not.toContain(API_KEY);
   });
 });
 

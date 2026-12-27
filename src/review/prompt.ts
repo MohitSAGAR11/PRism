@@ -192,7 +192,7 @@ export function buildVerifySystemPrompt(conventions = ""): string {
   );
 }
 
-export function buildVerifyUserPrompt(finding: Finding, fileContext: string, background = ""): string {
+export function buildVerifyUserPrompt(finding: Finding, fileContext: string): string {
   return [
     "<finding>",
     "file: " + finding.file,
@@ -207,7 +207,6 @@ export function buildVerifyUserPrompt(finding: Finding, fileContext: string, bac
     "<code>",
     fileContext,
     "</code>",
-    ...(background ? ["", background] : []),
     "",
     "Try to refute this finding.",
   ].join("\n");

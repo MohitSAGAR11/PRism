@@ -1,6 +1,6 @@
 import type { GitHubClient, RepoRef } from "./client.js";
 import type { Owns } from "./identity.js";
-import { parseState, type ReviewState } from "../review/incremental.js";
+import { parseState, type ReviewState, type Seal } from "../review/incremental.js";
 import { extractFingerprints } from "../review/schema.js";
 import { SHA_PREFIX, SUMMARY_MARKER, type InlineComment } from "../review/render.js";
 
@@ -87,9 +87,10 @@ export async function loadReviewState(
   ref: RepoRef,
   pull: number,
   owns: Owns,
+  seal: Seal,
 ): Promise<ReviewState | null> {
   const own = (await summaryComments(gh, ref, pull)).find(owns);
-  return own ? parseState(own.body ?? "") : null;
+  return own ? parseState(own.body ?? "", seal) : null;
 }
 
 export function lastReviewedSha(summaryBody: string): string | null {

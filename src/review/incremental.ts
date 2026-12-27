@@ -1,11 +1,10 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { CATEGORIES, SEVERITIES, type Config } from "../config.js";
 import { renderHunksForPrompt, type ParsedFile } from "../github/diff.js";
 import { estimateTokens } from "../util/tokens.js";
 import { buildReviewSystemPrompt, buildVerifySystemPrompt } from "./prompt.js";
-import { reportedKeys } from "./render.js";
-import type { ReviewedFinding } from "./schema.js";
+import type { Finding, ReviewedFinding } from "./schema.js";
 
 /**
  * What one review leaves behind for the next, so a later push only pays for the
@@ -84,9 +83,9 @@ export interface CarryOver {
 export function carryOver(
   files: ParsedFile[],
   previous: ReviewState | null,
-  opts: { fingerprint: string; full?: boolean },
+  fingerprint: string,
 ): CarryOver {
-  const usable = !opts.full && previous?.fingerprint === opts.fingerprint ? previous : null;
+  const usable = previous?.fingerprint === fingerprint ? previous : null;
   const { changed, unchanged } = splitByState(files, usable);
   const paths = new Set(unchanged.map((f) => f.path));
   const findings = (usable?.findings ?? []).filter((f) => paths.has(f.file)).map(restoreFinding);
@@ -112,13 +111,6 @@ function storeFinding(f: ReviewedFinding): StoredFinding {
   };
 }
 
-/** A repeat that is not verified again keeps the verdict it was posted with. */
-export function withPriorVerdict(finding: ReviewedFinding, state: ReviewState | null): ReviewedFinding {
-  const keys = reportedKeys(finding);
-  const prior = state?.findings.find((p) => keys.includes(p.defectKey) || keys.includes(p.fingerprint));
-  return prior ? { ...finding, severity: prior.severity, confidence: prior.confidence } : finding;
-}
-
 export function buildState(opts: {
   fingerprint: string;
   /** Carried over, plus those reviewed in full this time. */
@@ -137,19 +129,45 @@ export function buildState(opts: {
   };
 }
 
+/**
+ * What signs a record and ties it to one pull request. The model key is the one
+ * secret every mode has that a pull request's author and other workflows lack.
+ */
+export interface Seal {
+  key: string;
+  repository: string;
+  pull: number;
+}
+
+const SIGNATURE_LABEL = "prism-review-state";
+/** Anything shorter is a placeholder for a local server, such as "ollama", and keeps no secret. */
+const MIN_KEY_CHARS = 16;
+
+/** Null when the key cannot sign: no record is then written or believed. */
+export function sealFor(apiKey: string, repository: string, pull: number): Seal | null {
+  return apiKey.length < MIN_KEY_CHARS ? null : { key: apiKey, repository: repository.toLowerCase(), pull };
+}
+
+function sign(data: string, seal: Seal): string {
+  const message = JSON.stringify([SIGNATURE_LABEL, seal.repository, seal.pull, data]);
+  return createHmac("sha256", seal.key).update(message).digest("hex");
+}
+
 /** The hidden marker, or "" when it would not fit: the next run then reviews everything. */
-export function encodeState(state: ReviewState): string {
+export function encodeState(state: ReviewState, seal: Seal): string {
   const data = Buffer.from(JSON.stringify(state)).toString("base64url");
-  return data.length > MAX_STATE_CHARS ? "" : `<!-- ${STATE_PREFIX}${data} -->`;
+  return data.length > MAX_STATE_CHARS ? "" : `<!-- ${STATE_PREFIX}${data}.${sign(data, seal)} -->`;
 }
 
 /**
- * Only a marker that ends the comment counts. Everything above it can quote the
- * pull request, and so its author.
+ * Only a signed marker that ends the comment counts. Everything above it can
+ * quote the pull request, and so its author.
  */
-export function parseState(body: string): ReviewState | null {
-  const data = new RegExp(`<!-- ${STATE_PREFIX}([A-Za-z0-9_-]+) -->\\s*$`).exec(body)?.[1];
-  if (!data || data.length > MAX_STATE_CHARS) return null;
+export function parseState(body: string, seal: Seal): ReviewState | null {
+  const marker = new RegExp(`<!-- ${STATE_PREFIX}([A-Za-z0-9_-]+)\\.([0-9a-f]{64}) -->\\s*$`).exec(body);
+  const [, data, signature] = marker ?? [];
+  if (!data || !signature || data.length > MAX_STATE_CHARS) return null;
+  if (!timingSafeEqual(Buffer.from(signature), Buffer.from(sign(data, seal)))) return null;
   try {
     return StateSchema.parse(JSON.parse(Buffer.from(data, "base64url").toString("utf8")));
   } catch {
@@ -162,6 +180,23 @@ const MAX_BACKGROUND_TOKENS = 8_000;
 
 const directoryOf = (path: string): string => path.slice(0, path.lastIndexOf("/") + 1);
 
+/** As many whole diffs as fit the share of the budget that background may take. */
+function packDiffs(files: ParsedFile[], budget: number): { shown: string[]; omitted: string[] } {
+  let left = Math.min(MAX_BACKGROUND_TOKENS, Math.floor(budget * BACKGROUND_SHARE));
+  const shown: string[] = [];
+  const omitted: string[] = [];
+  for (const file of files) {
+    const block = `<diff path="${file.path}">\n${renderHunksForPrompt(file)}\n</diff>`;
+    const tokens = estimateTokens(block);
+    if (tokens > left) omitted.push(file.path);
+    else {
+      shown.push(block);
+      left -= tokens;
+    }
+  }
+  return { shown, omitted };
+}
+
 /**
  * The diffs of the files not being reviewed again, so that a change which breaks
  * one of them can still be seen. Neighbours of the changed files come first.
@@ -172,29 +207,44 @@ export function renderBackground(unchanged: ParsedFile[], changed: ParsedFile[],
   const ordered = [...unchanged].sort(
     (a, b) => Number(near.has(directoryOf(b.path))) - Number(near.has(directoryOf(a.path))),
   );
-
-  let left = Math.min(MAX_BACKGROUND_TOKENS, Math.floor(budget * BACKGROUND_SHARE));
-  const shown: string[] = [];
-  const omitted: string[] = [];
-  for (const file of ordered) {
-    const block = `<diff path="${file.path}">\n${renderHunksForPrompt(file)}\n</diff>`;
-    const tokens = estimateTokens(block);
-    if (tokens > left) omitted.push(file.path);
-    else {
-      shown.push(block);
-      left -= tokens;
-    }
-  }
+  const { shown, omitted } = packDiffs(ordered, budget);
 
   return [
     "<already_reviewed>",
     "Other files in this pull request, reviewed earlier and unchanged since. They are",
     "background only. Do not report on them; if a change under review breaks one of",
-    "them, report it on the changed line that does.",
+    "them, report it on the changed line that does, and name that file by its path",
+    "in the finding's body.",
     ...shown,
     ...(omitted.length > 0 ? ["Diffs left out for size: " + omitted.join(", ")] : []),
     "</already_reviewed>",
   ].join("\n");
+}
+
+const fileName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+
+/** Whether `text` holds `name` as a whole, and not as part of a longer path or word. */
+function mentions(text: string, name: string, before: string): boolean {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![${before}])${escaped}(?![\\w-]|\\.\\w)`).test(text);
+}
+
+/**
+ * The diffs of the unchanged files a finding names, for the verifier to check
+ * its claim against. A file name counts when only one of them has it. Most
+ * findings name none, so most verify calls carry nothing extra.
+ */
+export function renderNamed(unchanged: ParsedFile[], finding: Finding, budget: number): string {
+  const text = [finding.title, finding.body, finding.failure_scenario].join("\n");
+  const names = unchanged.map((f) => fileName(f.path));
+  const named = unchanged.filter((file) => {
+    const name = fileName(file.path);
+    const unique = names.indexOf(name) === names.lastIndexOf(name);
+    return mentions(text, file.path, "\\w-") || (unique && mentions(text, name, "\\w./-"));
+  });
+  const { shown } = packDiffs(named, budget);
+  if (shown.length === 0) return "";
+  return ["Diffs of other files in this pull request that the finding names:", ...shown].join("\n");
 }
 
 /**

@@ -9,9 +9,20 @@ import type { GitHubClient, RepoRef } from "./client.js";
  */
 export const FAILURE_MARKER = "<!-- ai-review:failure -->";
 
-async function findFailureComment(gh: GitHubClient, ref: RepoRef, pull: number): Promise<number | null> {
+/** The pull request to post on, and the App that posts. */
+export interface StatusTarget {
+  gh: GitHubClient;
+  ref: RepoRef;
+  pull: number;
+  appId: number;
+}
+
+async function findFailureComment({ gh, ref, pull, appId }: StatusTarget): Promise<number | null> {
   const comments = await gh.paginate(gh.issues.listComments, { ...ref, issue_number: pull, per_page: 100 });
-  const mine = comments.find((c) => (c.body ?? "").includes(FAILURE_MARKER));
+  // Anyone can paste the marker, and this comment gets edited and deleted, so only the App's own counts.
+  const mine = comments.find(
+    (c) => c.performed_via_github_app?.id === appId && (c.body ?? "").includes(FAILURE_MARKER),
+  );
   return mine ? mine.id : null;
 }
 
@@ -45,20 +56,14 @@ export function setupBody(installationId: number, publicUrl?: string): string {
   ].join("\n");
 }
 
-export function reportFailure(
-  gh: GitHubClient,
-  ref: RepoRef,
-  pull: number,
-  headSha: string,
-  reason: string,
-  advice?: string,
-): Promise<void> {
-  return putStatusComment(gh, ref, pull, failureBody(headSha, reason, advice));
+export function reportFailure(target: StatusTarget, headSha: string, reason: string, advice?: string): Promise<void> {
+  return putStatusComment(target, failureBody(headSha, reason, advice));
 }
 
 /** Create the one status comment, or update it in place. */
-export async function putStatusComment(gh: GitHubClient, ref: RepoRef, pull: number, body: string): Promise<void> {
-  const existing = await findFailureComment(gh, ref, pull);
+export async function putStatusComment(target: StatusTarget, body: string): Promise<void> {
+  const { gh, ref, pull } = target;
+  const existing = await findFailureComment(target);
   if (existing) {
     await gh.issues.updateComment({ ...ref, comment_id: existing, body });
   } else {
@@ -66,9 +71,9 @@ export async function putStatusComment(gh: GitHubClient, ref: RepoRef, pull: num
   }
 }
 
-export async function clearFailure(gh: GitHubClient, ref: RepoRef, pull: number): Promise<void> {
-  const existing = await findFailureComment(gh, ref, pull);
-  if (existing) await gh.issues.deleteComment({ ...ref, comment_id: existing });
+export async function clearFailure(target: StatusTarget): Promise<void> {
+  const existing = await findFailureComment(target);
+  if (existing) await target.gh.issues.deleteComment({ ...target.ref, comment_id: existing });
 }
 
 /**

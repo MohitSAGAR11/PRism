@@ -59,6 +59,7 @@ export async function reviewPullRequest(deps: ReviewJobDeps, task: ReviewTask, q
   const signal = AbortSignal.any([queueSignal, AbortSignal.timeout(deps.timeoutMs)]);
   const started = Date.now();
   const gh = await deps.github.installationClient(task.installationId, { fetch: boundFetch(signal) });
+  const status = { gh, ref, pull: task.pull, appId: deps.appId };
 
   try {
     const skip = await reasonToSkip(gh, ref, task, deps.appId);
@@ -68,13 +69,13 @@ export async function reviewPullRequest(deps: ReviewJobDeps, task: ReviewTask, q
     }
     const account = await deps.accounts.models(task.installationId);
     if (!account) {
-      await putStatusComment(gh, ref, task.pull, setupBody(task.installationId, deps.publicUrl));
+      await putStatusComment(status, setupBody(task.installationId, deps.publicUrl));
       deps.log({ msg: "review.needs_setup", repo: task.repository, pull: task.pull });
       return;
     }
     if (!deps.dailyLimit.take(String(task.installationId)).ok) {
       const reason = `this account reached its limit of ${deps.dailyLimit.limit} reviews in 24 hours.`;
-      await reportFailure(gh, ref, task.pull, task.headSha, reason, "A commit pushed after that gets a review.");
+      await reportFailure(status, task.headSha, reason, "A commit pushed after that gets a review.");
       deps.log({ msg: "review.daily_limit", repo: task.repository, pull: task.pull });
       return;
     }
@@ -102,7 +103,7 @@ export async function reviewPullRequest(deps: ReviewJobDeps, task: ReviewTask, q
       teamRules,
       log: (message) => deps.log({ msg: "review.progress", repo: task.repository, pull: task.pull, detail: message }),
     });
-    await clearFailure(gh, ref, task.pull).catch(() => undefined);
+    await clearFailure(status).catch(() => undefined);
     deps.log({
       msg: "review.posted",
       repo: task.repository,
@@ -120,7 +121,7 @@ export async function reviewPullRequest(deps: ReviewJobDeps, task: ReviewTask, q
     }
     // The failure comment needs a client that is not already aborted by the timeout.
     const reporter = await deps.github.installationClient(task.installationId);
-    await reportFailure(reporter, ref, task.pull, task.headSha, describeFailure(err)).catch((commentErr: unknown) =>
+    await reportFailure({ ...status, gh: reporter }, task.headSha, describeFailure(err)).catch((commentErr: unknown) =>
       deps.log({ msg: "review.failure_comment_failed", error: String(commentErr) }),
     );
     throw err;

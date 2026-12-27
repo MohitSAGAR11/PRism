@@ -5,7 +5,7 @@ import { MemoryConventionStore } from "../src/conventions/memory-store.js";
 import { installationScope } from "../src/conventions/scopes.js";
 import { SlidingWindowLimiter } from "../src/server/limits.js";
 import { ModelUnavailableError } from "../src/llm/errors.js";
-import { describeFailure, FAILURE_MARKER, failureBody, reportFailure } from "../src/github/failure.js";
+import { clearFailure, describeFailure, FAILURE_MARKER, failureBody, reportFailure } from "../src/github/failure.js";
 import { SHA_PREFIX, SUMMARY_MARKER } from "../src/review/render.js";
 import type { RunOptions, RunResult } from "../src/review/run.js";
 import { FakeGitHubApp, fakeGitHub, fakeState } from "./helpers/fake-github.js";
@@ -137,7 +137,7 @@ describe("reviewPullRequest", () => {
 
   it("clears an earlier failure comment after a successful review", async () => {
     const { all, gh } = deps();
-    gh.comments.push({ id: 1, body: failureBody("abc", "x") });
+    gh.comments.push({ id: 1, body: failureBody("abc", "x"), performed_via_github_app: { id: APP_ID } });
     await reviewPullRequest(all, TASK, new AbortController().signal);
     expect(gh.comments).toEqual([]);
   });
@@ -175,10 +175,24 @@ describe("failure comments", () => {
 
   it("creates the comment once and updates it afterwards", async () => {
     const gh = fakeState();
-    const client = fakeGitHub(gh);
-    await reportFailure(client, { owner: "o", repo: "r" }, 1, "aaaaaaa1", "first");
-    await reportFailure(client, { owner: "o", repo: "r" }, 1, "bbbbbbb2", "second");
+    const target = { gh: fakeGitHub(gh), ref: { owner: "o", repo: "r" }, pull: 1, appId: APP_ID };
+    await reportFailure(target, "aaaaaaa1", "first");
+    await reportFailure(target, "bbbbbbb2", "second");
     expect(gh.calls).toEqual(["issues.createComment", "issues.updateComment"]);
     expect(gh.comments[0]?.body).toContain("`bbbbbbb`");
+  });
+
+  it("never edits or deletes a comment that a person or another bot pasted the marker into", async () => {
+    const gh = fakeState();
+    const body = `Why?\n${failureBody("abc", "x")}`;
+    const pasted = [{ id: 1, body }, { id: 2, body, performed_via_github_app: { id: APP_ID + 1 } }];
+    gh.comments.push(...pasted);
+    const target = { gh: fakeGitHub(gh), ref: { owner: "o", repo: "r" }, pull: 1, appId: APP_ID };
+
+    await reportFailure(target, "aaaaaaa1", "first");
+    await clearFailure(target);
+
+    expect(gh.calls).toEqual(["issues.createComment", "issues.deleteComment"]);
+    expect(gh.comments).toEqual(pasted);
   });
 });

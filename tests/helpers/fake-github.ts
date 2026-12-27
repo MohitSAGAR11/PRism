@@ -17,6 +17,8 @@ export interface FakeState {
   pulls: Array<{ number: number; title: string; merged_at: string | null }>;
   files: Record<number, Array<{ filename: string; status: string; patch?: string }>>;
   comments: FakeComment[];
+  /** The App this client belongs to. */
+  appId: number;
   repo: { full_name: string; private: boolean } | null;
   /** What `pulls.get` answers for any pull request. */
   pull: { state: string; head: { sha: string } };
@@ -24,7 +26,7 @@ export interface FakeState {
 }
 
 export function fakeState(over: Partial<FakeState> = {}): FakeState {
-  return { pulls: [], files: {}, comments: [], repo: null, pull: { state: "open", head: { sha: "abcdef1234" } }, calls: [], ...over };
+  return { pulls: [], files: {}, comments: [], appId: 99, repo: null, pull: { state: "open", head: { sha: "abcdef1234" } }, calls: [], ...over };
 }
 
 export function fakeGitHub(state: FakeState): GitHubClient {
@@ -46,7 +48,7 @@ export function fakeGitHub(state: FakeState): GitHubClient {
       listComments: async () => ({ data: state.comments }),
       createComment: async (p: { body: string }) => {
         state.calls.push("issues.createComment");
-        state.comments.push({ id: nextId++, body: p.body });
+        state.comments.push({ id: nextId++, body: p.body, performed_via_github_app: { id: state.appId } });
         return { data: {} };
       },
       updateComment: async (p: { comment_id: number; body: string }) => {
